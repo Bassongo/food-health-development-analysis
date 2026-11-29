@@ -1,0 +1,1194 @@
+---
+title: "Alimentation, santé et développement dans le monde en 2022"
+subtitle: "Analyse exploratoire et analyse multidimensionnelle de 143 pays"
+author:
+  - "ABALO Humberta Ornella"
+  - "MARE Marc"
+  - "SOUMARE Aissata"
+date: today
+date-format: "D MMMM YYYY"
+lang: fr
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 3
+    toc-title: "Sommaire"
+    number-sections: true
+    embed-resources: true
+    code-fold: true
+    code-summary: "Code"
+    fig-align: center
+    tbl-cap-location: bottom
+    df-print: kable
+  pdf:
+    documentclass: scrartcl
+    papersize: a4
+    geometry: "top=2.4cm,bottom=2.4cm,left=2.2cm,right=2.2cm"
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    fig-pos: "H"
+    code-overflow: wrap
+    include-in-header:
+      text: |
+        \usepackage{booktabs}
+        \usepackage{longtable}
+        \usepackage{fvextra}
+        \usepackage{needspace}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\},breaklines,breaknonspaceingroup,breakanywhere}
+        \setlength{\emergencystretch}{2.5em}
+crossref:
+  fig-title: Figure
+  tbl-title: Tableau
+  fig-prefix: figure
+  tbl-prefix: tableau
+execute:
+  echo: true
+  warning: false
+  message: false
+  cache: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(FactoMineR)
+library(factoextra)
+library(ggrepel)
+library(corrplot)
+library(knitr)
+library(kableExtra)
+
+theme_set(
+  theme_minimal(base_size = 11) +
+    theme(
+      panel.grid.minor = element_blank(),
+      plot.title = element_text(face = "bold", size = 12),
+      plot.subtitle = element_text(colour = "grey35", size = 10),
+      legend.position = "bottom"
+    )
+)
+
+pal_revenu <- c("Faible" = "#B2182B", "Interm. inférieur" = "#EF8A62",
+                "Interm. supérieur" = "#67A9CF", "Élevé" = "#2166AC")
+
+fmt <- function(x, d = 1) formatC(x, format = "f", digits = d, big.mark = " ", decimal.mark = ",")
+
+# tous les tableaux du rapport sont en notation francaise : virgule decimale
+num_fr <- function(df, d = 2) {
+  df[] <- lapply(df, function(x) if (is.numeric(x)) fmt(x, d) else x)
+  df
+}
+
+# mise en forme des tableaux : en PDF on reduit pour tenir dans la largeur de page
+hab <- function(x, ...) {
+  if (knitr::is_latex_output()) {
+    kable(x, booktabs = TRUE, longtable = FALSE, ...) |>
+      kable_styling(font_size = 9, latex_options = c("hold_position", "scale_down"))
+  } else {
+    kable(x, ...) |>
+      kable_styling(font_size = 11, bootstrap_options = c("striped", "condensed"))
+  }
+}
+```
+
+# Contexte et problématique
+
+Ce rapport traite la question posée dans la proposition de projet : dans quelle mesure la composition de
+l'alimentation disponible dans les pays est-elle associée à leur niveau de développement socio-économique
+et à l'état de santé de leur population en 2022 ?
+
+La démarche est descriptive. Les données sont transversales et agrégées au niveau du pays : elles
+permettent de décrire des associations, jamais d'établir des relations de cause à effet. Le plan suit
+cette logique : nous décrivons d'abord chaque variable, puis les liaisons deux à deux, puis la structure
+d'ensemble par analyse factorielle, et nous terminons par une typologie des pays.
+
+Un point mérite d'être posé dès maintenant. Les deux blocs de variables, santé et développement d'un
+côté, alimentation de l'autre, n'ont aucune raison d'avoir le même poids dans une analyse qui les
+mélange : ils comptent 17 et 20 variables, et leurs structures internes de corrélation sont très
+différentes. Nous traitons donc le problème en deux temps : une ACP sur l'ensemble des variables pour
+décrire le paysage général, puis une analyse factorielle multiple (AFM) qui équilibre explicitement les
+deux blocs et qui fournit une mesure directe de leur liaison.
+
+# Les données
+
+## Source et construction
+
+```{r}
+#| label: import
+
+d <- read.csv("donnees/base_pays_2022.csv", stringsAsFactors = FALSE, encoding = "UTF-8")
+
+d <- d |>
+  mutate(
+    region = trimws(region),
+    revenu = trimws(revenu),
+    revenu = factor(revenu,
+      levels = c("Low income", "Lower middle income", "Upper middle income", "High income"),
+      labels = c("Faible", "Interm. inférieur", "Interm. supérieur", "Élevé")
+    ),
+    region = factor(region)
+  )
+
+levels(d$region) <- c("Asie de l'Est et Pacifique", "Europe et Asie centrale",
+                      "Amérique latine et Caraïbes", "MOAN, Afghanistan et Pakistan",
+                      "Amérique du Nord", "Asie du Sud", "Afrique subsaharienne")
+
+sante <- c("esp_vie", "mort_inf", "mort_mat", "fecondite", "pib_hab_ppa", "dep_sante_hab",
+           "eau_base", "assain_base", "electricite", "pop65", "anemie_femmes", "mort_mnt",
+           "emploi_agri", "internet", "urbain", "depenses_poche", "tuberculose")
+
+alim <- c("ble", "mais", "riz", "mil_sorgho_autres", "racines_tuberc", "sucres", "legumineuses",
+          "fruits_coque", "oleagineux", "huiles_veg", "legumes", "fruits", "stimulants",
+          "alcool", "viande", "abats", "graisses_anim", "lait", "oeufs", "poissons_fdm")
+
+quanti <- c(sante, alim)
+rownames(d) <- d$iso3
+
+# part d'un ou plusieurs postes dans la ration d'un pays, en %
+part_ration <- function(iso, postes) {
+  100 * sum(d[d$iso3 == iso, postes]) / sum(d[d$iso3 == iso, alim])
+}
+```
+
+La base compte `r nrow(d)` pays et `r ncol(d)` colonnes : deux identifiants, deux variables qualitatives
+de contexte, `r length(sante)` indicateurs de santé et de développement de la Banque mondiale, et
+`r length(alim)` postes de disponibilité alimentaire de la FAO exprimés en kilocalories par habitant et
+par jour. Le dictionnaire complet des variables accompagne ce rapport.
+
+Chaque ligne se lit directement, puisqu'elle décrit un pays. Les figures et les tableaux qui suivent
+désignent les variables par leur nom de colonne, dont le libellé complet, l'unité et la source figurent
+dans le dictionnaire.
+
+```{r}
+#| label: tbl-extrait
+#| tbl-cap: "Extrait de la base : six pays et neuf colonnes sur les 41."
+
+extrait <- d[match(c("BFA", "FRA", "IND", "MDG", "USA", "VNM"), d$iso3),
+             c("pays", "revenu", "esp_vie", "mort_inf", "pib_hab_ppa",
+               "ble", "riz", "viande", "lait")]
+extrait$pib_hab_ppa <- round(extrait$pib_hab_ppa)
+extrait |>
+  num_fr(1) |>
+  hab(align = "llrrrrrrr", row.names = FALSE)
+```
+
+Deux indicateurs ne sont pas disponibles pour 2022 et sont pris à leur millésime le plus récent : la
+mortalité prématurée par maladie non transmissible (2021) et l'anémie des femmes (2019). La base n'est
+donc pas une coupe transversale parfaitement homogène, ce dont il faut tenir compte en lecture.
+
+## Contrôles de qualité
+
+Avant toute analyse, quatre contrôles élémentaires. Ils ne sont pas un ornement : une base qui échoue à
+l'un d'eux rend tout ce qui suit discutable.
+
+```{r}
+#| label: tbl-controles
+#| tbl-cap: "Contrôles de qualité de la base."
+
+kcal_tot <- rowSums(d[, alim])
+
+controles <- data.frame(
+  Contrôle = c("Valeurs manquantes", "Codes pays en double",
+               "Variables quantitatives négatives",
+               "Ration énergétique totale hors de [1 500 ; 4 500] kcal"),
+  Résultat = c(
+    sum(is.na(d)),
+    sum(duplicated(d$iso3)),
+    sum(sapply(d[, quanti], function(x) any(x < 0))),
+    sum(kcal_tot < 1500 | kcal_tot > 4500)
+  )
+)
+controles$Statut <- ifelse(controles$Résultat == 0, "Conforme", "À examiner")
+hab(controles, align = "lrl")
+```
+
+Aucune anomalie. Le dernier contrôle est le plus informatif : la somme des 20 postes alimentaires
+reconstitue la disponibilité énergétique totale de chaque pays, et elle se situe entre
+`r fmt(min(kcal_tot), 0)` et `r fmt(max(kcal_tot), 0)` kcal par habitant et par jour, ce qui correspond
+aux ordres de grandeur publiés.
+
+Il faut toutefois être précis sur ce que ce contrôle établit : il valide la cohérence interne du bloc
+alimentaire, et rien d'autre. Il ne garantit pas que la ligne FAO et la ligne Banque mondiale d'un même
+pays correspondent bien au même pays, puisque l'appariement a été fait en amont sur le code ISO. Ce que
+nous pouvons vérifier ici, c'est que les `r nrow(d)` codes sont uniques et tous au format attendu, ce
+qui est le cas.
+
+## Un déséquilibre de couverture à garder en tête
+
+```{r}
+#| label: fig-couverture-revenu
+#| fig-cap: "Répartition des 143 pays par groupe de revenu."
+#| fig-width: 7
+#| fig-height: 3.4
+
+ggplot(d, aes(x = revenu, fill = revenu)) +
+  geom_bar(width = 0.7) +
+  geom_text(stat = "count", aes(label = after_stat(count)), vjust = -0.4, size = 3.4) +
+  scale_fill_manual(values = pal_revenu, guide = "none") +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(title = "Groupe de revenu", x = NULL, y = "Nombre de pays")
+```
+
+```{r}
+#| label: fig-couverture-region
+#| fig-cap: "Répartition des 143 pays par région du monde."
+#| fig-width: 7
+#| fig-height: 3.6
+
+d |>
+  count(region) |>
+  ggplot(aes(x = reorder(region, n), y = n)) +
+  geom_col(fill = "grey45", width = 0.7) +
+  geom_text(aes(label = n), hjust = -0.25, size = 3.4) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  coord_flip() +
+  labs(title = "Région", x = NULL, y = "Nombre de pays")
+```
+
+La restriction aux pays renseignés sur les 37 variables écarte surtout des pays à faible revenu : ils ne
+sont plus que `r sum(d$revenu == "Faible")`, contre `r sum(d$revenu == "Élevé")` pays à revenu élevé. Les
+résultats décrivent donc fidèlement ces 143 pays, mais ils sous-représentent la partie la plus pauvre du
+monde. Toute généralisation doit être prudente, en particulier pour l'Afrique subsaharienne, dont les
+pays les plus fragiles sont précisément ceux qui manquent.
+
+# Analyse exploratoire univariée
+
+## Indicateurs de santé et de développement
+
+```{r}
+#| label: tbl-desc-sante
+#| tbl-cap: "Statistiques descriptives des 17 indicateurs de santé et de développement."
+
+skew <- function(x) mean((x - mean(x))^3) / sd(x)^3
+
+desc <- function(vars) {
+  data.frame(
+    Variable = vars,
+    Moyenne = sapply(vars, function(v) mean(d[[v]])),
+    Médiane = sapply(vars, function(v) median(d[[v]])),
+    `Écart-type` = sapply(vars, function(v) sd(d[[v]])),
+    Minimum = sapply(vars, function(v) min(d[[v]])),
+    Maximum = sapply(vars, function(v) max(d[[v]])),
+    `CV (%)` = sapply(vars, function(v) 100 * sd(d[[v]]) / mean(d[[v]])),
+    Asymétrie = sapply(vars, function(v) skew(d[[v]])),
+    check.names = FALSE, row.names = NULL
+  )
+}
+
+desc(sante) |>
+  num_fr(2) |>
+  hab(align = "lrrrrrrr")
+```
+
+Trois faits ressortent. D'abord l'ampleur des écarts : l'espérance de vie va de
+`r fmt(min(d$esp_vie))` à `r fmt(max(d$esp_vie))` ans, mais le PIB par habitant varie dans un rapport de
+1 à `r fmt(max(d$pib_hab_ppa) / min(d$pib_hab_ppa), 0)`. Ensuite, les coefficients de variation sont très
+inégaux : `r fmt(sd(d$esp_vie) / mean(d$esp_vie) * 100)` % pour l'espérance de vie contre
+`r fmt(sd(d$dep_sante_hab) / mean(d$dep_sante_hab) * 100, 0)` % pour les dépenses de santé par habitant.
+Enfin plusieurs variables sont fortement dissymétriques à droite : mortalité maternelle, dépenses de
+santé, tuberculose, PIB par habitant. Ces trois constats justifient à eux seuls le recours à une ACP
+normée, qui ramène toutes les variables à la même échelle.
+
+```{r}
+#| label: fig-distrib
+#| fig-cap: "Distribution des indicateurs de santé et de développement, variables centrées et réduites. Les variables sont classées par asymétrie croissante."
+#| fig-width: 9
+#| fig-height: 5.5
+
+d[, sante] |>
+  scale() |>
+  as.data.frame() |>
+  pivot_longer(everything(), names_to = "var", values_to = "z") |>
+  mutate(var = factor(var, levels = sante[order(sapply(sante, function(v) skew(d[[v]])))])) |>
+  ggplot(aes(x = var, y = z)) +
+  geom_hline(yintercept = 0, colour = "grey75") +
+  geom_boxplot(outlier.size = 0.8, outlier.colour = "#B2182B", fill = "grey92", width = 0.65) +
+  coord_flip() +
+  labs(title = "Dispersion et valeurs atypiques",
+       subtitle = "Variables centrées et réduites, 143 pays",
+       x = NULL, y = "Écart à la moyenne, en écarts-types")
+```
+
+Les points rouges sont des pays atypiques au sens de la boîte à moustaches. Ils ne sont pas des erreurs :
+ce sont les États-Unis et la Suisse sur les dépenses de santé par habitant, le Nigéria et le Liberia sur
+la mortalité maternelle, le Luxembourg et l'Irlande sur le PIB par habitant. Nous les conservons, parce que l'objet de l'analyse est précisément de décrire la diversité
+des situations nationales. Nous vérifierons en fin de rapport que leur présence ne commande pas les
+résultats.
+
+## Postes alimentaires
+
+```{r}
+#| label: fig-alim-profil
+#| fig-cap: "Composition moyenne de la ration énergétique par groupe de revenu, en kcal par habitant et par jour."
+#| fig-width: 9
+#| fig-height: 5
+
+d |>
+  select(revenu, all_of(alim)) |>
+  pivot_longer(-revenu, names_to = "poste", values_to = "kcal") |>
+  group_by(revenu, poste) |>
+  summarise(kcal = mean(kcal), .groups = "drop") |>
+  mutate(poste = reorder(poste, kcal)) |>
+  ggplot(aes(x = poste, y = kcal, fill = revenu)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  scale_fill_manual(values = pal_revenu, name = NULL) +
+  coord_flip() +
+  labs(title = "La ration ne change pas seulement de taille, elle change de nature",
+       subtitle = "Moyenne par groupe de revenu",
+       x = NULL, y = "kcal par habitant et par jour")
+```
+
+La ration totale moyenne passe de `r fmt(mean(kcal_tot[d$revenu == "Faible"]), 0)` kcal dans les pays à
+faible revenu à `r fmt(mean(kcal_tot[d$revenu == "Élevé"]), 0)` kcal dans les pays à revenu élevé, soit
+un écart de `r fmt(mean(kcal_tot[d$revenu == "Élevé"]) - mean(kcal_tot[d$revenu == "Faible"]), 0)` kcal.
+Mais l'écart de composition est plus parlant que l'écart de volume : le blé, les sucres, le lait, la
+viande et les huiles végétales progressent fortement avec le revenu, le blé gagnant à lui seul
+`r fmt(mean(d$ble[d$revenu == "Élevé"]) - mean(d$ble[d$revenu == "Faible"]), 0)` kcal. À l'inverse le riz,
+les racines et tubercules, le maïs et le mil et sorgho reculent, le riz perdant
+`r fmt(mean(d$riz[d$revenu == "Faible"]) - mean(d$riz[d$revenu == "Élevé"]), 0)` kcal. C'est cette substitution, et non la seule quantité, que la problématique
+désigne par composition de l'alimentation.
+
+# Analyse bivariée
+
+## Corrélations à l'intérieur du bloc santé et développement
+
+```{r}
+#| label: fig-corr-sante
+#| fig-cap: "Matrice des corrélations linéaires entre indicateurs de santé et de développement, variables réordonnées par classification ascendante hiérarchique."
+#| fig-width: 8
+#| fig-height: 8
+
+C <- cor(d[, sante])
+corrplot(C, method = "color", order = "hclust", addrect = 3,
+         tl.col = "black", tl.cex = 0.85, tl.srt = 45,
+         col = colorRampPalette(c("#B2182B", "white", "#2166AC"))(200),
+         cl.cex = 0.75, rect.col = "grey25", rect.lwd = 2, mar = c(0, 0, 1, 0))
+```
+
+La matrice est extrêmement structurée. Un premier groupe réunit l'espérance de vie, l'accès à l'eau, à
+l'assainissement, à l'électricité et à internet, le PIB par habitant et la part des 65 ans et plus. Un
+second groupe, en opposition, réunit la mortalité infantile, la mortalité maternelle, la fécondité,
+l'emploi agricole et l'anémie des femmes. Les corrélations dépassent souvent 0,85 en valeur absolue, par
+exemple `r fmt(cor(d$esp_vie, d$mort_inf), 2)` entre espérance de vie et mortalité infantile.
+
+Cette redondance est la justification même de l'analyse factorielle : ces dix-sept variables ne portent
+pas dix-sept informations distinctes, mais pour l'essentiel une seule, déclinée de dix-sept façons.
+
+## Liaisons entre alimentation et développement
+
+```{r}
+#| label: fig-corr-croise
+#| fig-cap: "Corrélations entre les 20 postes alimentaires et les 17 indicateurs de santé et de développement."
+#| fig-width: 9.5
+#| fig-height: 6.5
+
+Ccr <- cor(d[, alim], d[, sante])
+ord_a <- hclust(dist(Ccr))$order
+ord_s <- hclust(dist(t(Ccr)))$order
+
+data.frame(alim = rownames(Ccr), Ccr, check.names = FALSE) |>
+  pivot_longer(-alim, names_to = "sante", values_to = "r") |>
+  mutate(alim = factor(alim, levels = rownames(Ccr)[ord_a]),
+         sante = factor(sante, levels = colnames(Ccr)[ord_s])) |>
+  ggplot(aes(x = sante, y = alim, fill = r)) +
+  geom_tile(colour = "white", linewidth = 0.4) +
+  geom_text(aes(label = fmt(r, 2), colour = abs(r) > 0.55), size = 2.5) +
+  scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "grey15"), guide = "none") +
+  scale_fill_gradient2(low = "#B2182B", mid = "white", high = "#2166AC",
+                       midpoint = 0, limits = c(-1, 1), name = "r") +
+  labs(title = "Les deux blocs sont liés, mais pas partout avec la même force",
+       x = NULL, y = NULL) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        panel.grid = element_blank())
+```
+
+Les liaisons les plus fortes concernent les produits animaux et les sucres : la part des 65 ans et plus
+est corrélée à `r fmt(cor(d$pop65, d$lait), 2)` avec le lait, l'espérance de vie à
+`r fmt(cor(d$esp_vie, d$oeufs), 2)` avec les œufs. À l'inverse, trois postes ne montrent aucune liaison marquée avec le niveau de développement : les
+fruits, dont la corrélation maximale avec un indicateur de santé n'atteint que
+`r fmt(max(abs(cor(d$fruits, d[, sante]))), 2)`, les abats
+(`r fmt(max(abs(cor(d$abats, d[, sante]))), 2)`) et les graines oléagineuses
+(`r fmt(max(abs(cor(d$oleagineux, d[, sante]))), 2)`). Autrement
+dit, une partie de l'alimentation suit le développement, et une autre partie n'en dépend pas : c'est
+cette seconde partie qui fera l'intérêt du deuxième axe factoriel.
+
+# Analyse en composantes principales
+
+## Choix de la méthode
+
+Les 37 variables actives sont quantitatives et exprimées dans des unités incomparables : des années, des
+dollars, des pourcentages, des kilocalories. Une ACP non normée donnerait tout le poids aux variables de
+plus grande variance, ici le PIB par habitant et les dépenses de santé. Nous utilisons donc une **ACP
+normée**, qui revient à travailler sur la matrice des corrélations.
+
+Les variables `region` et `revenu` sont déclarées supplémentaires : elles ne participent pas à la
+construction des axes, mais sont projetées pour aider à les interpréter.
+
+```{r}
+#| label: acp
+
+X <- d[, c(quanti, "region", "revenu")]
+acp <- PCA(X, quali.sup = c(38, 39), ncp = 5, graph = FALSE)
+eig <- as.data.frame(acp$eig)
+```
+
+## Combien d'axes retenir
+
+```{r}
+#| label: fig-eboulis
+#| fig-cap: "Éboulis des valeurs propres. La ligne pointillée marque l'inertie moyenne d'un axe."
+#| fig-width: 8
+#| fig-height: 4.2
+
+data.frame(axe = 1:12, inertie = eig[1:12, 2], vp = eig[1:12, 1]) |>
+  ggplot(aes(x = axe, y = inertie)) +
+  geom_col(fill = "grey55", width = 0.7) +
+  geom_line(colour = "#B2182B", linewidth = 0.6) +
+  geom_point(colour = "#B2182B", size = 1.8) +
+  geom_hline(yintercept = 100 / length(quanti), linetype = "dashed", colour = "grey30") +
+  geom_text(aes(label = fmt(inertie)), vjust = -0.8, size = 3) +
+  annotate("text", x = 9.5, y = 9, hjust = 0.5,
+           label = paste0("inertie moyenne : ", fmt(100 / length(quanti)), " %"),
+           size = 3, colour = "grey30") +
+  annotate("segment", x = 9.5, xend = 9.5, y = 8.2, yend = 100 / length(quanti) + 0.4,
+           colour = "grey45", linewidth = 0.3,
+           arrow = arrow(length = unit(0.12, "cm"))) +
+  scale_x_continuous(breaks = 1:12) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.14))) +
+  labs(title = "Un premier axe écrasant, puis une décroissance régulière",
+       x = "Rang de l'axe", y = "Part d'inertie expliquée, en %")
+```
+
+Le premier axe porte `r fmt(eig[1, 2])` % de l'inertie totale, le deuxième `r fmt(eig[2, 2])` %, le
+troisième `r fmt(eig[3, 2])` %. Les critères usuels ne convergent pas. Le critère de
+Kaiser et celui de l'inertie moyenne, soit `r fmt(100 / length(quanti))` % par axe, s'accordent tous deux
+sur `r sum(eig[, 1] > 1)` axes, ce qui est ici trop généreux : avec des variables aussi redondantes, des
+valeurs propres à peine supérieures à 1 correspondent à du bruit structuré. Le critère du coude, à
+l'inverse, ne retiendrait que le premier axe, ce qui conduirait à ignorer entièrement la dimension
+alimentaire.
+
+Nous retenons **trois axes**, qui cumulent `r fmt(eig[3, 3])` % de l'inertie. C'est un compromis assumé :
+au-delà du troisième axe, les plans deviennent difficiles à interpréter et n'apportent chacun que 5 % de
+l'inertie ou moins.
+
+## Le premier plan factoriel
+
+```{r}
+#| label: fig-cercle12
+#| fig-cap: "Cercle des corrélations, plan 1-2. Les flèches épaisses et étiquetées sont, pour chaque axe et pour chacun des deux blocs, les six variables qui contribuent le plus."
+#| fig-width: 8.5
+#| fig-height: 8.5
+
+cercle <- function(res, axes = c(1, 2), k = 6) {
+  v <- data.frame(
+    nom = rownames(res$var$coord),
+    x = res$var$coord[, axes[1]],
+    y = res$var$coord[, axes[2]]
+  )
+  v$bloc <- ifelse(v$nom %in% sante, "Santé et développement", "Alimentation")
+  tete <- function(ax, bloc) {
+    v_bloc <- rownames(res$var$contrib)[rownames(res$var$contrib) %in% bloc]
+    names(sort(res$var$contrib[v_bloc, ax], decreasing = TRUE))[1:k]
+  }
+  top <- unique(c(tete(axes[1], sante), tete(axes[1], alim),
+                  tete(axes[2], sante), tete(axes[2], alim)))
+  lab <- subset(v, nom %in% top)
+  cir <- data.frame(t = seq(0, 2 * pi, length.out = 300))
+  ggplot() +
+    geom_path(data = cir, aes(cos(t), sin(t)), colour = "grey70") +
+    geom_hline(yintercept = 0, colour = "grey85") +
+    geom_vline(xintercept = 0, colour = "grey85") +
+    geom_segment(data = v, aes(0, 0, xend = x, yend = y, colour = bloc),
+                 arrow = arrow(length = unit(0.15, "cm")), alpha = 0.55, linewidth = 0.4) +
+    geom_segment(data = lab, aes(0, 0, xend = x, yend = y, colour = bloc),
+                 arrow = arrow(length = unit(0.15, "cm")), linewidth = 0.55) +
+    geom_text_repel(data = lab, aes(x, y, label = nom, colour = bloc),
+                    size = 3, box.padding = 0.45, point.padding = 0.1,
+                    force = 5, max.overlaps = Inf, max.iter = 30000, seed = 1,
+                    min.segment.length = 0.15, segment.colour = "grey65",
+                    segment.size = 0.25, bg.colour = "white", bg.r = 0.16,
+                    show.legend = FALSE) +
+    scale_colour_manual(values = c("Santé et développement" = "#2166AC",
+                                   "Alimentation" = "#C9641D"), name = NULL) +
+    coord_equal(xlim = c(-1.15, 1.15), ylim = c(-1.15, 1.15)) +
+    labs(
+      x = paste0("Axe ", axes[1], " (", fmt(res$eig[axes[1], 2]), " %)"),
+      y = paste0("Axe ", axes[2], " (", fmt(res$eig[axes[2], 2]), " %)")
+    )
+}
+
+cercle(acp, c(1, 2)) + labs(title = "Cercle des corrélations, plan 1-2")
+```
+
+**Le premier axe est un axe de développement.** Toutes les variables de niveau de vie et de santé
+favorable, espérance de vie, accès à l'eau, à l'assainissement, à l'électricité, à internet, PIB par
+habitant, se placent du côté positif, tandis que la mortalité infantile, la mortalité maternelle, la
+fécondité et l'emploi agricole occupent le côté négatif. Les postes alimentaires d'origine animale,
+œufs, lait, viande, ainsi que les sucres, suivent le premier groupe. Avec `r fmt(eig[1, 2])` % de
+l'inertie, cet axe signifie qu'une seule dimension, le degré de développement, résume à elle seule près
+de la moitié de la variabilité observée entre les pays.
+
+```{r}
+#| label: tbl-contrib1
+#| tbl-cap: "Variables contribuant le plus à l'axe 1. Le seuil de référence est deux fois la contribution moyenne."
+
+contrib_tab <- function(res, ax, k = 12) {
+  s <- sort(res$var$contrib[, ax], decreasing = TRUE)[1:k]
+  data.frame(
+    Variable = names(s),
+    Bloc = ifelse(names(s) %in% sante, "Santé et dév.", "Alimentation"),
+    `Contribution (%)` = fmt(as.numeric(s), 2),
+    Coordonnée = fmt(res$var$coord[names(s), ax], 3),
+    `Qualité (cos²)` = fmt(res$var$cos2[names(s), ax], 2),
+    check.names = FALSE, row.names = NULL
+  )
+}
+hab(contrib_tab(acp, 1), align = "llrrr")
+```
+
+**Le deuxième axe est un axe de style alimentaire.** Il n'oppose plus riches et pauvres mais deux manières
+de composer la ration. Du côté positif, l'alcool, le mil et le sorgho, les graisses animales. Du côté
+négatif, le riz, les légumes, et la part des dépenses de santé restant à la charge des ménages. Sa
+contribution est modeste, `r fmt(eig[2, 2])` %, mais son interprétation est claire, et surtout elle est
+largement indépendante du niveau de richesse, ce que confirmera l'AFM.
+
+```{r}
+#| label: tbl-contrib2
+#| tbl-cap: "Variables contribuant le plus à l'axe 2."
+
+hab(contrib_tab(acp, 2), align = "llrrr")
+```
+
+## Le plan 1-3
+
+```{r}
+#| label: fig-cercle13
+#| fig-cap: "Cercle des corrélations, plan 1-3. Cinq variables étiquetées par axe et par bloc, la densité des flèches étant plus forte sur ce plan."
+#| fig-width: 8.5
+#| fig-height: 8.5
+
+cercle(acp, c(1, 3), k = 5) + labs(title = "Cercle des corrélations, plan 1-3")
+```
+
+Le troisième axe est très majoritairement alimentaire : le bloc alimentation y pèse
+`r fmt(sum(acp$var$contrib[alim, 3]))` % des contributions. Il oppose les régimes fondés sur les
+légumineuses, le mil et le sorgho, et le blé, aux régimes fondés sur le riz, le poisson, les racines et
+les tubercules. La seule variable de santé qui y contribue notablement est l'incidence de la tuberculose,
+du côté du riz et du poisson.
+
+L'opposition est géographique avant d'être économique, et les coordonnées des régions supplémentaires le
+confirment. Le Moyen-Orient et l'Afrique du Nord se placent à
+`r fmt(acp$quali.sup$coord["MOAN, Afghanistan et Pakistan", 3], 2)`, du côté des légumineuses et des
+céréales sèches. L'Asie de l'Est et le Pacifique se placent à
+`r fmt(acp$quali.sup$coord["Asie de l'Est et Pacifique", 3], 2)`, du côté du riz et du poisson. L'Afrique
+subsaharienne, elle, se tient à `r fmt(acp$quali.sup$coord["Afrique subsaharienne", 3], 2)` : partagée
+entre un Sahel céréalier et une Afrique forestière tournée vers les racines et les tubercules, ses deux
+moitiés s'annulent sur cet axe.
+
+## Les pays sur le premier plan
+
+```{r}
+#| label: fig-ind12
+#| fig-cap: "Projection des 143 pays sur le plan 1-2, colorés par groupe de revenu. Les ellipses contiennent 95 % des pays de chaque groupe sous hypothèse normale. Seuls les pays les plus éloignés de l'origine sont étiquetés."
+#| fig-width: 9
+#| fig-height: 7
+
+ind <- data.frame(acp$ind$coord[, 1:3], iso3 = rownames(acp$ind$coord),
+                  pays = d$pays, revenu = d$revenu, region = d$region)
+ind$dist12 <- sqrt(ind$Dim.1^2 + ind$Dim.2^2)
+etiq <- ind[order(-ind$dist12), ][1:16, ]
+
+ggplot(ind, aes(Dim.1, Dim.2, colour = revenu)) +
+  geom_hline(yintercept = 0, colour = "grey80") +
+  geom_vline(xintercept = 0, colour = "grey80") +
+  stat_ellipse(type = "norm", level = 0.95, linewidth = 0.4, alpha = 0.7) +
+  geom_point(size = 1.9, alpha = 0.9) +
+  geom_text_repel(data = etiq, aes(label = iso3), size = 3, max.overlaps = Inf,
+                  box.padding = 0.5, force = 4, max.iter = 30000, seed = 1,
+                  min.segment.length = 0.15, segment.size = 0.25,
+                  segment.colour = "grey65", bg.colour = "white", bg.r = 0.16,
+                  show.legend = FALSE) +
+  scale_colour_manual(values = pal_revenu, name = NULL) +
+  labs(title = "Les pays s'ordonnent le long de l'axe 1 selon leur revenu",
+       subtitle = "Le deuxième axe, lui, traverse tous les groupes de revenu",
+       x = paste0("Axe 1 (", fmt(eig[1, 2]), " %)"),
+       y = paste0("Axe 2 (", fmt(eig[2, 2]), " %)"))
+```
+
+Le résultat est net et il n'était pas garanti : les quatre groupes de revenu, qui n'ont pas participé à
+la construction des axes, se rangent dans l'ordre le long de l'axe 1. Leurs coordonnées moyennes vont de
+`r fmt(acp$quali.sup$coord["Faible", 1], 2)` pour les pays à faible revenu à
+`r fmt(acp$quali.sup$coord["Élevé", 1], 2)` pour les pays à revenu élevé. L'axe 1, construit sans aucune
+information sur le revenu, le reconstitue.
+
+Sur l'axe 2 en revanche, les ellipses se recouvrent presque entièrement. Le style alimentaire ne se déduit
+pas du niveau de revenu.
+
+```{=latex}
+\needspace{17\baselineskip}
+```
+
+```{r}
+#| label: tbl-qualisup
+#| tbl-cap: "Coordonnées des modalités supplémentaires sur les trois premiers axes."
+
+qs <- as.data.frame(acp$quali.sup$coord[, 1:3])
+names(qs) <- c("Axe 1", "Axe 2", "Axe 3")
+qs$Modalité <- rownames(qs)
+qs$Type <- c(rep("Région", nlevels(d$region)), rep("Groupe de revenu", nlevels(d$revenu)))
+qs[, 1:3] <- lapply(qs[, 1:3], function(x) fmt(ifelse(abs(x) < 0.005, 0, x), 2))
+hab(qs[, c("Type", "Modalité", "Axe 1", "Axe 2", "Axe 3")], align = "llrrr", row.names = FALSE)
+```
+
+## Qualité de représentation des pays
+
+Un point que l'on omet souvent : tous les pays ne sont pas également bien représentés sur le premier plan,
+et commenter la position d'un pays mal représenté n'a pas de sens.
+
+```{r}
+#| label: fig-cos2
+#| fig-cap: "Qualité de représentation des pays sur le plan 1-2."
+#| fig-width: 8
+#| fig-height: 4
+
+ind$cos2_12 <- acp$ind$cos2[, 1] + acp$ind$cos2[, 2]
+ggplot(ind, aes(x = cos2_12)) +
+  geom_histogram(bins = 24, fill = "grey55", colour = "white") +
+  geom_vline(xintercept = 0.5, linetype = "dashed", colour = "#B2182B") +
+  annotate("text", x = 0.53, y = Inf, vjust = 2.4, hjust = 0, size = 3, colour = "#B2182B",
+           label = paste0(sum(ind$cos2_12 > 0.5), " pays au-dessus de 0,5")) +
+  labs(title = "Qualité de représentation sur le premier plan",
+       x = "cos² cumulé sur les axes 1 et 2", y = "Nombre de pays")
+```
+
+`r sum(ind$cos2_12 > 0.5)` pays sur `r nrow(ind)` ont un cos² cumulé supérieur à 0,5 sur le premier plan,
+et la médiane s'établit à `r fmt(median(ind$cos2_12), 2)`. Autrement dit, moins de la moitié des pays
+sont correctement restitués par les deux premiers axes, et `r sum(ind$cos2_12 < 0.3)` le sont mal, avec
+un cos² inférieur à 0,3. L'ajout du troisième axe porte à
+`r sum(rowSums(acp$ind$cos2[, 1:3]) > 0.5)` le nombre de pays bien représentés.
+
+Ce n'est pas un défaut de l'analyse mais une conséquence de sa géométrie : avec 37 variables, deux axes
+ne peuvent restituer que ce qui est commun à beaucoup de pays. Les pays mal représentés sont ceux dont la
+singularité tient à des dimensions d'ordre supérieur, et leur position apparente sur la carte doit être
+lue avec réserve plutôt que commentée.
+
+# Analyse factorielle multiple
+
+## Pourquoi une AFM
+
+L'ACP précédente mélange 17 variables de santé et de développement et 20 variables alimentaires, et les
+deux blocs n'y pèsent pas également. Le calcul le montre : sur l'axe 1, le bloc santé et développement
+rassemble `r fmt(sum(acp$var$contrib[sante, 1]))` % des contributions avec `r length(sante)` variables
+sur 37, là où une répartition uniforme lui en attribuerait
+`r fmt(100 * length(sante) / length(quanti))` %. La raison est connue : un bloc dont les variables sont
+fortement corrélées entre elles pèse mécaniquement plus lourd dans l'inertie totale, et nous avons vu que
+le bloc santé est le plus redondant des deux.
+
+L'AFM répond exactement à ce problème. Elle pondère chaque groupe par l'inverse de la première valeur
+propre de son ACP séparée, de sorte qu'aucun groupe ne puisse à lui seul imposer le premier axe.
+
+Elle apporte en outre ce que l'ACP ne donne pas : une mesure directe de la liaison entre les deux blocs,
+le coefficient RV, qui est exactement l'objet de notre problématique.
+
+```{r}
+#| label: afm
+
+Y <- d[, c(quanti, "region", "revenu")]
+afm <- MFA(Y, group = c(length(sante), length(alim), 2), type = c("s", "s", "n"),
+           num.group.sup = 3,
+           name.group = c("Santé et développement", "Alimentation", "Contexte"),
+           ncp = 5, graph = FALSE)
+RV <- afm$group$RV["Santé et développement", "Alimentation"]
+```
+
+## La liaison entre les deux blocs
+
+```{r}
+#| label: tbl-rv
+#| tbl-cap: "Coefficients RV entre les groupes de variables. Le RV varie entre 0, aucune liaison, et 1, configurations identiques."
+
+rv <- num_fr(as.data.frame(afm$group$RV), 3)
+hab(rv, align = "rrrr")
+```
+
+**Le coefficient RV entre le bloc santé et développement et le bloc alimentation vaut `r fmt(RV, 3)`.**
+C'est la réponse chiffrée à la problématique. La valeur est élevée : les deux blocs décrivent en grande
+partie la même structure de pays. Elle n'est pas pour autant proche de 1, ce qui signifie que
+l'alimentation conserve une variabilité propre, non réductible au niveau de développement. C'est
+précisément cette part propre que l'axe 2 de l'AFM va isoler.
+
+```{r}
+#| label: fig-groupes
+#| fig-cap: "Représentation des groupes de variables. Une coordonnée proche de 1 signifie que le groupe est fortement lié à l'axe."
+#| fig-width: 6.5
+#| fig-height: 6
+
+gc <- as.data.frame(afm$group$coord[, 1:2])
+gc$grp <- rownames(gc)
+gcs <- as.data.frame(afm$group$coord.sup[, 1:2, drop = FALSE])
+gcs$grp <- rownames(gcs)
+
+ggplot(gc, aes(Dim.1, Dim.2)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dotted", colour = "grey80") +
+  geom_point(size = 3.5, colour = "#2166AC") +
+  geom_point(data = gcs, size = 3.5, colour = "grey50", shape = 17) +
+  geom_text_repel(aes(label = grp), size = 3.4, colour = "#2166AC",
+                  bg.colour = "white", bg.r = 0.14, point.padding = 6) +
+  geom_text_repel(data = gcs, aes(label = grp), size = 3.4, colour = "grey40",
+                  bg.colour = "white", bg.r = 0.14, point.padding = 6) +
+  coord_equal(xlim = c(0, 1.05), ylim = c(0, 1.05)) +
+  labs(title = "Les deux blocs portent le même premier axe",
+       subtitle = "Le second axe, lui, est presque uniquement alimentaire",
+       x = paste0("Axe 1 (", fmt(afm$eig[1, 2]), " %)"),
+       y = paste0("Axe 2 (", fmt(afm$eig[2, 2]), " %)"))
+```
+
+Le graphique des groupes est sans ambiguïté. Sur l'axe 1, les deux blocs ont des coordonnées de
+`r fmt(afm$group$coord[1, 1], 2)` et `r fmt(afm$group$coord[2, 1], 2)` : ils contribuent à parts quasi
+égales, ce qui valide a posteriori la lecture de l'axe 1 de l'ACP comme un axe de développement partagé.
+Sur l'axe 2, en revanche, l'alimentation pèse `r fmt(afm$group$coord[2, 2], 2)` contre
+`r fmt(afm$group$coord[1, 2], 2)` pour la santé et le développement. Cet axe est donc une dimension
+proprement alimentaire, celle que le niveau de développement ne permet pas de prédire.
+
+Une précision s'impose ici, car elle évite de surestimer l'apport de la méthode. Rééquilibrer les deux
+blocs ne déplace pratiquement pas les pays : les coordonnées de l'axe 1 de l'AFM sont corrélées à
+`r fmt(cor(acp$ind$coord[, 1], afm$ind$coord[, 1]), 3)` avec celles de l'axe 1 de l'ACP, et celles de
+l'axe 2 à `r fmt(cor(acp$ind$coord[, 2], afm$ind$coord[, 2]), 3)`. Le déséquilibre de contributions
+existe donc bien, mais il ne déforme pas les axes, parce que les deux blocs pointent dans la même
+direction. C'est en soi un résultat : il signifie que la domination du bloc santé dans l'ACP était sans
+conséquence, et que l'apport de l'AFM tient moins à la correction des poids qu'à ce qu'elle permet de
+mesurer, le coefficient RV et les points partiels.
+
+```{r}
+#| label: fig-afm-var
+#| fig-cap: "Variables quantitatives dans le plan 1-2 de l'AFM, colorées par groupe."
+#| fig-width: 8.5
+#| fig-height: 8.5
+
+cercle(list(var = afm$quanti.var, eig = afm$eig), c(1, 2)) +
+  labs(title = "Cercle des corrélations de l'AFM, plan 1-2")
+```
+
+## Les pays dont les deux blocs se contredisent
+
+L'AFM permet une lecture que l'ACP ne permet pas : projeter chaque pays deux fois, une fois vu par son
+bloc santé et développement, une fois vu par son bloc alimentation. L'écart entre les deux points mesure
+le désaccord entre ce que dit le niveau de vie d'un pays et ce que dit son assiette.
+
+```{r}
+#| label: fig-partiels
+#| fig-cap: "Points partiels des dix pays présentant le plus fort désaccord entre les deux blocs. Le point noir est la position moyenne, les deux extrémités sont les positions vues par chaque bloc."
+#| fig-width: 9
+#| fig-height: 6.5
+
+pc <- afm$ind$coord.partiel
+ids <- rownames(afm$ind$coord)
+ecart <- sapply(ids, function(i) {
+  a <- pc[paste0(i, ".Santé et développement"), 1:2]
+  b <- pc[paste0(i, ".Alimentation"), 1:2]
+  sqrt(sum((a - b)^2))
+})
+top <- names(sort(ecart, decreasing = TRUE))[1:10]
+
+seg <- data.frame(
+  iso3 = top,
+  xs = pc[paste0(top, ".Santé et développement"), 1],
+  ys = pc[paste0(top, ".Santé et développement"), 2],
+  xa = pc[paste0(top, ".Alimentation"), 1],
+  ya = pc[paste0(top, ".Alimentation"), 2],
+  xm = afm$ind$coord[top, 1],
+  ym = afm$ind$coord[top, 2]
+)
+
+ggplot() +
+  geom_hline(yintercept = 0, colour = "grey85") +
+  geom_vline(xintercept = 0, colour = "grey85") +
+  geom_point(data = as.data.frame(afm$ind$coord), aes(Dim.1, Dim.2),
+             colour = "grey82", size = 1.4) +
+  geom_segment(data = seg, aes(xs, ys, xend = xa, yend = ya), colour = "grey55", linewidth = 0.4) +
+  geom_point(data = seg, aes(xs, ys), colour = "#2166AC", size = 2.4) +
+  geom_point(data = seg, aes(xa, ya), colour = "#C9641D", size = 2.4) +
+  geom_point(data = seg, aes(xm, ym), colour = "black", size = 1.5) +
+  geom_text_repel(data = seg, aes(xm, ym, label = iso3), size = 3.2,
+                  bg.colour = "white", bg.r = 0.16, max.overlaps = Inf,
+                  box.padding = 0.6, force = 6, max.iter = 30000, seed = 1,
+                  min.segment.length = 0.1, segment.size = 0.25,
+                  segment.colour = "grey45") +
+  labs(title = "Dix pays où l'assiette et le niveau de vie ne racontent pas la même histoire",
+       subtitle = "Bleu : position selon la santé et le développement. Orange : position selon l'alimentation",
+       x = paste0("Axe 1 (", fmt(afm$eig[1, 2]), " %)"),
+       y = paste0("Axe 2 (", fmt(afm$eig[2, 2]), " %)"))
+```
+
+Les dix pays concernés se répartissent entre l'Asie de l'Est et le Pacifique, cinq pays, l'Afrique
+subsaharienne, trois pays, puis l'Asie du Sud et l'Europe, un chacun. Le désaccord joue dans les deux
+sens.
+
+Dans un sens, l'assiette situe le pays plus haut que son niveau de vie. La Mongolie est le cas le plus
+marqué : son bloc santé et développement la place à
+`r fmt(pc["MNG.Santé et développement", 1], 2)` sur l'axe 1, soit au milieu de la distribution, tandis
+que son bloc alimentation la projette à `r fmt(pc["MNG.Alimentation", 1], 2)`, parmi les pays riches,
+parce que les produits animaux fournissent
+`r fmt(part_ration("MNG", c("viande", "lait", "graisses_anim", "oeufs", "abats")), 0)` % de sa ration,
+contre `r fmt(mean(sapply(d$iso3, part_ration, postes = c("viande", "lait", "graisses_anim", "oeufs", "abats"))), 0)` % en moyenne sur les 143 pays.
+
+Dans l'autre sens, l'assiette situe le pays plus bas. Le Sri Lanka passe de
+`r fmt(pc["LKA.Santé et développement", 1], 2)` vu par ses indicateurs de développement à
+`r fmt(pc["LKA.Alimentation", 1], 2)` vu par sa ration : les céréales y fournissent
+`r fmt(part_ration("LKA", c("ble", "riz", "mais", "mil_sorgho_autres")), 0)` % des calories, le riz à lui
+seul `r fmt(part_ration("LKA", "riz"), 0)` %, et les produits animaux seulement
+`r fmt(part_ration("LKA", c("viande", "lait", "graisses_anim", "oeufs", "abats")), 0)` %. L'Indonésie, le
+Laos et la Chine suivent le même schéma : un niveau de vie qui progresse plus vite que la composition de
+l'alimentation.
+
+# Typologie des pays
+
+## Construction
+
+Nous construisons une classification ascendante hiérarchique sur les cinq premières composantes de
+l'AFM, qui cumulent `r fmt(afm$eig[5, 3])` % de l'inertie, avec la méthode de Ward, puis une
+consolidation par k-means. Travailler sur les composantes plutôt que sur
+les variables brutes élimine le bruit des derniers axes et donne le même poids aux deux blocs.
+
+```{r}
+#| label: hcpc
+
+hc <- HCPC(afm, nb.clust = -1, graph = FALSE, consol = TRUE)
+d$classe <- hc$data.clust$clust
+levels(d$classe) <- c("1. Faible revenu, ration céréalière",
+                      "2. Revenu intermédiaire, transition",
+                      "3. Revenu élevé, ration animale")
+```
+
+```{r}
+#| label: fig-dendro
+#| fig-cap: "Dendrogramme de la classification ascendante hiérarchique sur les composantes de l'AFM."
+#| fig-width: 9
+#| fig-height: 4.6
+
+fviz_dend(hc, k = nlevels(hc$data.clust$clust), show_labels = FALSE, rect = TRUE, rect_fill = FALSE,
+          k_colors = c("#B2182B", "#E8A33D", "#2166AC"), main = "", ylab = "Indice de niveau") +
+  coord_cartesian(ylim = c(0, max(hc$call$t$tree$height) * 1.05)) +
+  labs(title = "Trois classes se détachent nettement",
+       subtitle = "Méthode de Ward sur les composantes de l'AFM") +
+  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+```
+
+Le nombre de classes n'est pas imposé : il est choisi par l'algorithme, qui retient la coupure
+maximisant la perte relative d'inertie entre deux niveaux successifs du dendrogramme. Il en retient
+`r nlevels(hc$data.clust$clust)`, avec des effectifs équilibrés : `r sum(hc$data.clust$clust == 1)`,
+`r sum(hc$data.clust$clust == 2)` et `r sum(hc$data.clust$clust == 3)` pays.
+
+## Caractérisation des classes
+
+```{r}
+#| label: tbl-classes
+#| tbl-cap: "Variables les plus caractéristiques de chaque classe, classées par valeur-test décroissante en valeur absolue."
+
+carac <- lapply(levels(hc$data.clust$clust), function(k) {
+  q <- hc$desc.var$quanti[[k]]
+  pos <- rownames(q)[q[, "v.test"] > 0]
+  neg <- rev(rownames(q)[q[, "v.test"] < 0])
+  data.frame(
+    Classe = paste0("Classe ", k, " (", sum(hc$data.clust$clust == k), " pays)"),
+    `Valeurs fortes` = paste(head(pos, 6), collapse = ", "),
+    `Valeurs faibles` = paste(head(neg, 6), collapse = ", "),
+    check.names = FALSE
+  )
+})
+tc <- do.call(rbind, carac)
+if (knitr::is_latex_output()) {
+  kable(tc, align = "lll", booktabs = TRUE, row.names = FALSE) |>
+    kable_styling(font_size = 8.5, latex_options = "hold_position") |>
+    column_spec(1, width = "2.4cm") |>
+    column_spec(2:3, width = "6.0cm")
+} else {
+  kable(tc, align = "lll", row.names = FALSE) |>
+    kable_styling(font_size = 11, bootstrap_options = c("striped", "condensed"))
+}
+```
+
+```{r}
+#| label: tbl-parangons
+#| tbl-cap: "Pays les plus représentatifs de chaque classe, au sens de la distance au centre de gravité."
+
+par_tab <- lapply(levels(hc$data.clust$clust), function(k) {
+  p <- names(hc$desc.ind$para[[k]])[1:5]
+  data.frame(Classe = paste0("Classe ", k),
+             Parangons = paste(d$pays[match(p, d$iso3)], collapse = ", "))
+})
+hab(do.call(rbind, par_tab), align = "ll")
+```
+
+La classe 1 réunit `r sum(hc$data.clust$clust == 1)` pays, dont
+`r sum(hc$data.clust$clust == 1 & d$region == "Afrique subsaharienne")` d'Afrique subsaharienne, marqués
+par une mortalité infantile et maternelle élevée, une fécondité forte, un emploi agricole majoritaire, et
+une ration dominée par les racines, les tubercules, le mil et le sorgho. La classe 3 réunit
+`r sum(hc$data.clust$clust == 3)` pays, dont `r sum(hc$data.clust$clust == 3 & d$revenu == "Élevé")` à
+revenu élevé, avec une population âgée, des dépenses de santé
+importantes, et une ration riche en produits animaux, en alcool et en graisses animales. La classe 2,
+la plus nombreuse avec `r sum(hc$data.clust$clust == 2)` pays, occupe une position intermédiaire : accès
+aux services de base largement acquis, mais reste à charge des ménages élevé en matière de santé.
+
+```{r}
+#| label: fig-carte-classes
+#| fig-cap: "Les trois classes sur le premier plan de l'AFM."
+#| fig-width: 9
+#| fig-height: 6.5
+
+cl <- data.frame(afm$ind$coord[, 1:2], classe = d$classe, iso3 = d$iso3)
+par_iso <- unlist(lapply(levels(hc$data.clust$clust), function(k) names(hc$desc.ind$para[[k]])[1:4]))
+
+ggplot(cl, aes(Dim.1, Dim.2, colour = classe)) +
+  geom_hline(yintercept = 0, colour = "grey85") +
+  geom_vline(xintercept = 0, colour = "grey85") +
+  stat_ellipse(type = "norm", level = 0.95, linewidth = 0.4, alpha = 0.7) +
+  geom_point(size = 2, alpha = 0.9) +
+  geom_text_repel(data = subset(cl, iso3 %in% par_iso), aes(label = iso3), size = 3,
+                  bg.colour = "white", bg.r = 0.16, max.overlaps = Inf,
+                  box.padding = 0.55, force = 5, max.iter = 30000, seed = 1,
+                  min.segment.length = 0.15, segment.size = 0.25,
+                  segment.colour = "grey55", show.legend = FALSE) +
+  scale_colour_manual(values = c("#B2182B", "#E8A33D", "#2166AC"), name = NULL) +
+  guides(colour = guide_legend(nrow = 3)) +
+  labs(title = "Une typologie ordonnée le long du premier axe",
+       subtitle = "Pays étiquetés : les parangons de chaque classe",
+       x = paste0("Axe 1 (", fmt(afm$eig[1, 2]), " %)"),
+       y = paste0("Axe 2 (", fmt(afm$eig[2, 2]), " %)"))
+```
+
+## La typologie recoupe-t-elle simplement le revenu
+
+```{r}
+#| label: tbl-classe-revenu
+#| tbl-cap: "Croisement de la typologie et du groupe de revenu, effectifs."
+
+tcr <- table(Classe = d$classe, Revenu = d$revenu)
+tcr_m <- addmargins(tcr)
+dimnames(tcr_m)[[1]][nrow(tcr_m)] <- "Total"
+dimnames(tcr_m)[[2]][ncol(tcr_m)] <- "Total"
+hab(tcr_m)
+```
+
+```{r}
+#| label: khi2
+
+khi2 <- suppressWarnings(chisq.test(tcr))
+v_cramer <- sqrt(as.numeric(khi2$statistic) / (sum(tcr) * (min(dim(tcr)) - 1)))
+```
+
+Le lien est très fort : le khi-deux observé vaut `r fmt(as.numeric(khi2$statistic), 1)` et le V de
+Cramér `r fmt(v_cramer, 2)`, sur une échelle qui va de 0 à 1. La typologie reproduit donc largement la
+hiérarchie des revenus, ce qui était attendu puisque l'axe 1 la porte.
+
+Nous nous en tenons volontairement à cette mesure descriptive, sans p-valeur, pour deux raisons. D'abord
+les 143 pays ne sont pas un échantillon tiré au hasard mais un recensement de ceux que les deux
+institutions documentent : il n'y a pas de population plus large vers laquelle extrapoler, donc rien à
+tester. Ensuite la typologie a été construite à partir de variables elles-mêmes fortement corrélées au
+revenu ; tester son indépendance avec le revenu reviendrait à tester une hypothèse que la construction a
+déjà exclue. Le V de Cramér décrit l'intensité du lien, il ne prétend pas l'inférer.
+
+Elle ne s'y réduit pourtant pas. `r sum(d$revenu == "Interm. inférieur" & d$classe != levels(d$classe)[1] )`
+des `r sum(d$revenu == "Interm. inférieur")` pays à revenu intermédiaire inférieur sont classés hors de la
+classe 1, et `r sum(d$revenu == "Élevé" & d$classe == levels(d$classe)[2])` pays à revenu élevé se
+retrouvent dans la classe intermédiaire. La classification tient compte du profil alimentaire, qui déplace
+certains pays par rapport à leur seul niveau de revenu.
+
+## Analyse factorielle des correspondances entre typologie et région
+
+Le croisement de la typologie et de la région est un tableau de contingence : l'AFC en donne une lecture
+géométrique, plus lisible qu'un tableau d'effectifs.
+
+```{r}
+#| label: fig-afc
+#| fig-cap: "AFC du tableau croisant la typologie et la région du monde."
+#| fig-width: 8.5
+#| fig-height: 6
+
+tcreg <- table(d$classe, d$region)
+afc <- CA(as.data.frame.matrix(tcreg), graph = FALSE)
+
+co_r <- data.frame(afc$row$coord[, 1:2], nom = rownames(afc$row$coord), type = "Classe")
+co_c <- data.frame(afc$col$coord[, 1:2], nom = colnames(tcreg), type = "Région")
+co <- rbind(co_r, co_c)
+
+ggplot(co, aes(Dim.1, Dim.2, colour = type, shape = type)) +
+  geom_hline(yintercept = 0, colour = "grey85") +
+  geom_vline(xintercept = 0, colour = "grey85") +
+  geom_point(size = 3) +
+  geom_text_repel(aes(label = nom), size = 3.1, max.overlaps = Inf,
+                  bg.colour = "white", bg.r = 0.16, box.padding = 0.7,
+                  force = 8, max.iter = 30000, seed = 1, min.segment.length = 0.1,
+                  segment.size = 0.25, segment.colour = "grey55", show.legend = FALSE) +
+  scale_colour_manual(values = c("Classe" = "#B2182B", "Région" = "#2166AC"), name = NULL) +
+  scale_shape_manual(values = c("Classe" = 17, "Région" = 16), name = NULL) +
+  labs(title = "Typologie et géographie",
+       x = paste0("Axe 1 (", fmt(afc$eig[1, 2]), " %)"),
+       y = paste0("Axe 2 (", fmt(afc$eig[2, 2]), " %)"))
+```
+
+Le tableau croise `r nlevels(d$classe)` classes et `r nlevels(d$region)` régions : il n'a donc que
+`r nrow(afc$eig)` axes, et le plan ci-dessous en restitue `r fmt(afc$eig[nrow(afc$eig), 3], 0)` % de
+l'inertie. La représentation est exacte, aucune information n'est perdue par projection.
+
+Le premier axe porte `r fmt(afc$eig[1, 2])` % de l'inertie du tableau et reproduit le gradient
+déjà connu : l'Afrique subsaharienne et l'Asie du Sud d'un côté, l'Europe et l'Amérique du Nord de
+l'autre. L'inertie totale du tableau vaut `r fmt(sum(afc$eig[, 1]), 3)`, soit un phi-deux élevé pour un
+tableau de cette taille : typologie et géographie sont fortement associées, ce qui rappelle que les
+positions des pays ne sont pas indépendantes de leur voisinage.
+
+# Contrôles de robustesse
+
+Trois choix méthodologiques pouvaient être contestés. Nous les testons plutôt que de les défendre.
+
+## Kilocalories ou parts de la ration
+
+La problématique porte sur la composition de l'alimentation. Or les 20 postes sont exprimés en
+kilocalories, ce qui mélange la composition et le volume total. Nous refaisons donc l'ACP sur les parts
+de chaque poste dans la ration totale, avec la ration totale en variable supplémentaire.
+
+```{r}
+#| label: tbl-robust-parts
+#| tbl-cap: "Comparaison de l'ACP sur les kilocalories et de l'ACP sur les parts de la ration."
+
+parts <- as.data.frame(sweep(as.matrix(d[, alim]), 1, kcal_tot, "/") * 100)
+names(parts) <- paste0("p_", alim)
+B <- data.frame(d[, sante], parts, kcal_tot = kcal_tot)
+rownames(B) <- d$iso3
+acp_p <- PCA(B, quanti.sup = ncol(B), ncp = 3, graph = FALSE)
+
+cmp <- data.frame(
+  Comparaison = c("Corrélation des axes 1", "Corrélation des axes 2 en valeur absolue",
+                  "Inertie de l'axe 1, version kilocalories (%)",
+                  "Inertie de l'axe 1, version parts (%)",
+                  "Corrélation de la ration totale avec l'axe 1"),
+  Valeur = c(
+    fmt(cor(acp$ind$coord[, 1], acp_p$ind$coord[, 1]), 3),
+    fmt(abs(cor(acp$ind$coord[, 2], acp_p$ind$coord[, 2])), 3),
+    fmt(eig[1, 2]), fmt(acp_p$eig[1, 2]),
+    fmt(acp_p$quanti.sup$coord[1, 1], 2)
+  )
+)
+hab(cmp, align = "lr")
+```
+
+Les deux analyses donnent la même chose : les coordonnées des pays sur l'axe 1 sont corrélées à
+`r fmt(cor(acp$ind$coord[, 1], acp_p$ind$coord[, 1]), 3)`. Le passage en parts ne change pas la structure,
+parce que volume et composition varient ensemble : la ration totale est elle-même corrélée à
+`r fmt(acp_p$quanti.sup$coord[1, 1], 2)` avec l'axe 1. Nous conservons donc les kilocalories, plus
+directement interprétables et cohérentes avec le dictionnaire des variables.
+
+## Transformation des variables très dissymétriques
+
+```{r}
+#| label: tbl-robust-log
+#| tbl-cap: "Effet d'une transformation logarithmique des variables très dissymétriques."
+
+tres_asym <- names(which(sapply(quanti, function(v) abs(skew(d[[v]]))) > 1.5))
+A2 <- d[, quanti]
+for (v in tres_asym) A2[[v]] <- log(A2[[v]] + 1)
+acp_l <- PCA(A2, ncp = 3, graph = FALSE)
+
+data.frame(
+  Comparaison = c("Nombre de variables transformées",
+                  "Corrélation des axes 1", "Corrélation des axes 2 en valeur absolue",
+                  "Inertie de l'axe 1, version brute (%)", "Inertie de l'axe 1, version log (%)"),
+  Valeur = c(as.character(length(tres_asym)),
+             fmt(cor(acp$ind$coord[, 1], acp_l$ind$coord[, 1]), 3),
+             fmt(abs(cor(acp$ind$coord[, 2], acp_l$ind$coord[, 2])), 3),
+             fmt(eig[1, 2]), fmt(acp_l$eig[1, 2]))
+) |> hab(align = "lr")
+```
+
+La transformation logarithmique de `r length(tres_asym)` variables très dissymétriques augmente
+légèrement l'inertie du premier axe, de `r fmt(eig[1, 2])` % à `r fmt(acp_l$eig[1, 2])` %, ce qui est
+logique puisqu'elle rend les relations plus linéaires. Mais elle ne déplace pas les pays : la corrélation
+entre les axes 1 des deux versions vaut `r fmt(cor(acp$ind$coord[, 1], acp_l$ind$coord[, 1]), 3)`. Nous
+conservons les variables brutes, dont l'interprétation est directe.
+
+Le deuxième axe est en revanche plus sensible, avec une corrélation de
+`r fmt(abs(cor(acp$ind$coord[, 2], acp_l$ind$coord[, 2])), 2)` seulement entre les deux versions. Cela
+n'a rien de surprenant : il ne porte que `r fmt(eig[2, 2])` % de l'inertie, et un axe de faible inertie
+est par construction instable. Nous en tenons compte en ne commentant que ses oppositions les plus
+marquées.
+
+## Influence des pays atypiques
+
+```{r}
+#| label: tbl-robust-outliers
+#| tbl-cap: "Effet du retrait des sept pays les plus éloignés de l'origine."
+
+extremes <- names(sort(rowSums(acp$ind$coord[, 1:2]^2), decreasing = TRUE))[1:7]
+acp_s <- PCA(d[!rownames(d) %in% extremes, quanti], ncp = 3, graph = FALSE)
+
+data.frame(
+  Comparaison = c("Pays retirés", "Inertie de l'axe 1 avec tous les pays (%)",
+                  "Inertie de l'axe 1 sans les 7 pays (%)",
+                  "Corrélation des coordonnées des variables sur l'axe 1"),
+  Valeur = c(paste(extremes, collapse = " "),
+             fmt(eig[1, 2]), fmt(acp_s$eig[1, 2]),
+             fmt(cor(acp$var$coord[, 1], acp_s$var$coord[, 1]), 3))
+) |> hab(align = "ll")
+```
+
+Le retrait des sept pays les plus éloignés de l'origine ne modifie pas la structure : les coordonnées des
+variables sur l'axe 1 restent corrélées à
+`r fmt(cor(acp$var$coord[, 1], acp_s$var$coord[, 1]), 3)` entre les deux analyses. Le premier axe n'est
+donc pas l'artefact de quelques pays extrêmes, il décrit bien l'ensemble.
+
+# Synthèse
+
+La question posée était de savoir dans quelle mesure la composition de l'alimentation disponible est
+associée au développement et à la santé. Les résultats permettent d'y répondre en trois points.
+
+**La liaison est forte et chiffrable.** Le coefficient RV entre le bloc alimentation et le bloc santé et
+développement vaut `r fmt(RV, 3)`. Les deux ensembles de variables décrivent très largement la même
+organisation des pays. Un seul axe, qui oppose les pays à forte mortalité, forte fécondité et emploi
+agricole aux pays dotés d'une population âgée, d'infrastructures et de produits animaux dans l'assiette,
+résume `r fmt(eig[1, 2])` % de la variabilité observée sur 37 variables.
+
+**Elle n'est pas totale, et ce qui lui échappe est précisément de nature alimentaire.** Le deuxième axe de
+l'AFM est porté par l'alimentation à `r fmt(afm$group$coord[2, 2], 2)` contre
+`r fmt(afm$group$coord[1, 2], 2)` pour la santé et le développement. Il oppose des styles alimentaires,
+riz, légumes et poisson d'un côté, alcool, mil, sorgho et graisses animales de l'autre, qui traversent les
+groupes de revenu au lieu de les séparer. L'alimentation n'est donc pas un simple reflet du niveau de vie.
+
+**La typologie confirme les deux points.** Les trois classes obtenues s'ordonnent le long du gradient de
+développement, avec un V de Cramér de `r fmt(v_cramer, 2)` avec le groupe de revenu, mais elles ne s'y
+réduisent pas, et les pays dont l'assiette contredit le niveau de vie, la Mongolie en premier lieu, sont
+identifiables par les points partiels de l'AFM.
+
+# Limites
+
+Quatre limites doivent accompagner la lecture de ces résultats.
+
+La couverture d'abord. Les 143 pays retenus sont ceux qui disposent des 37 indicateurs : la sélection
+écarte surtout des pays à faible revenu, et les conclusions sous-représentent donc la partie la plus
+pauvre du monde.
+
+La nature des données alimentaires ensuite. Les bilans de la FAO mesurent des disponibilités au stade de la
+distribution, c'est-à-dire ce qui est mis à la disposition de la population, et non la consommation
+effective : les pertes et le gaspillage au niveau des ménages ne sont pas déduits. Comme ce gaspillage
+est plus important dans les pays riches, l'écart entre disponibilité et consommation y est
+vraisemblablement plus grand, ce qui accentue mécaniquement le gradient observé sur l'axe 1.
+
+L'homogénéité temporelle. Deux indicateurs sur dix-sept ne sont pas de 2022 : la mortalité prématurée par
+maladie non transmissible est de 2021 et l'anémie des femmes de 2019.
+
+Le niveau d'agrégation enfin. Toutes les variables sont des moyennes nationales. Une association observée
+entre pays ne se transporte pas au niveau des individus : conclure de ces résultats que telle alimentation
+améliore la santé d'une personne serait un sophisme écologique.
+
+# Annexe
+
+```{r}
+#| label: session
+
+sessionInfo()
+```
