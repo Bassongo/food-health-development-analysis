@@ -1,0 +1,23 @@
+# Configuration du projet Quarto.
+# Compiler les deux rapports depuis la racine du dépôt : quarto render
+# Compiler un seul rapport : quarto render rapports/rapport_final.qmd
+
+project:
+  title: "Alimentation, santé et développement dans le monde en 2022"
+  output-dir: livrables
+
+  # Les blocs de code R s'exécutent depuis la racine du projet, et non depuis
+  # le dossier du .qmd. Les chemins de données s'écrivent donc partout de la
+  # même façon : "donnees/base_pays_2022.csv".
+  execute-dir: project
+
+  render:
+    - rapports/rapport_final.qmd
+    - rapports/rapport_technique.qmd
+
+  # Quarto recopie l'arborescence des sources dans output-dir : sans cette
+  # étape, les PDF atterrissent dans livrables/rapports/. On les remonte à la
+  # racine de livrables/. Rscript est utilisé plutôt qu'une commande shell
+  # pour que le projet se compile aussi bien sous Windows que sous Linux.
+  post-render:
+    - Rscript -e "d <- 'livrables/rapports'; if (dir.exists(d)) { f <- list.files(d, full.names = TRUE); invisible(file.rename(f, file.path('livrables', basename(f)))); unlink(d, recursive = TRUE) }"

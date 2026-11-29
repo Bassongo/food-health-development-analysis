@@ -9,21 +9,23 @@
 *.fdb_latexmk
 *.synctex.gz
 
-# Dossiers generes par Quarto et knitr
+# Dossiers générés par Quarto et knitr
 *_files/
 *_cache/
-.quarto/
+/.quarto/
 
 # R et RStudio
 .Rhistory
 .RData
 .Rproj.user/
+renv/library/
+renv/staging/
 
-# Systeme
+# Système
 Thumbs.db
 .DS_Store
 desktop.ini
 
-# Rendu HTML du rapport technique : 5 Mo, regenerable depuis le .qmd.
-# Supprimer cette ligne si vous voulez le versionner malgre tout.
-rapport_add.html
+# Rendus HTML des deux rapports : 8 Mo au total, régénérables depuis les .qmd.
+# Supprimer ces lignes pour les versionner malgré tout.
+livrables/*.html
