@@ -1,0 +1,29 @@
+# Sorties de compilation LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# Dossiers generes par Quarto et knitr
+*_files/
+*_cache/
+.quarto/
+
+# R et RStudio
+.Rhistory
+.RData
+.Rproj.user/
+
+# Systeme
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Rendu HTML du rapport technique : 5 Mo, regenerable depuis le .qmd.
+# Supprimer cette ligne si vous voulez le versionner malgre tout.
+rapport_add.html
