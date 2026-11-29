@@ -79,7 +79,7 @@ format:
         \clubpenalty=10000
         \displaywidowpenalty=10000
     include-before-body:
-      file: title.tex
+      file: ressources/title.tex
   html:
     title: "Alimentation, santé et développement dans le monde en 2022"
     subtitle: "Ce que la composition de l'assiette révèle du niveau de vie et de l'état de santé des pays"

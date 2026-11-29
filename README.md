@@ -46,16 +46,25 @@ figurent dans `donnees/dictionnaire_variables.md`.
 ## Contenu du dépôt
 
     donnees/
-      base_pays_2022.csv          base de travail, 143 lignes et 41 colonnes
-      dictionnaire_variables.md   dictionnaire des variables
-    rapport_final.qmd             rapport rendu, source
-    rapport_final.pdf             rapport rendu, 17 pages
-    rapport_add.qmd               rapport technique, source commentée avec le code
-    rapport_add.pdf               rapport technique, 36 pages
-    title.tex                     page de garde du rapport rendu
-    t_logo-*.png                  logos détourés de la page de garde
-    fond_page_leger.png           fond de la page de garde
-    proposition_projet.pdf        proposition de projet déposée en septembre 2026
+      base_pays_2022.csv            base de travail, 143 lignes et 41 colonnes
+      dictionnaire_variables.md     libellé, unité et source des 41 colonnes
+    rapports/
+      rapport_final.qmd             rapport rendu, source
+      rapport_technique.qmd         rapport technique, source commentée avec le code
+      ressources/
+        title.tex                   page de garde du rapport rendu
+        logo-*.png                  logos détourés de la page de garde
+        fond_page.png               fond de la page de garde
+    livrables/
+      rapport_final.pdf             rapport rendu, 17 pages
+      rapport_technique.pdf         rapport technique, 36 pages
+    archives/
+      proposition_projet.pdf        proposition de projet déposée en septembre 2026
+    _quarto.yml                     configuration de compilation
+    .Rprofile                       réglage d'encodage appliqué aux sessions R du projet
+
+Les sources sont dans `rapports/`, les PDF compilés dans `livrables/`. Les deux dossiers sont
+versionnés : le correcteur peut lire les PDF sans rien recompiler.
 
 Les deux rapports reposent sur les mêmes données et les mêmes calculs. Le rapport rendu expose
 les résultats pour un lecteur non spécialiste, chaque terme technique y étant défini et repris
@@ -78,11 +87,22 @@ Paquets LaTeX, présents dans une installation TeX Live complète : `booktabs`, 
 
 Compilation, depuis la racine du dépôt :
 
-    quarto render rapport_final.qmd --to pdf
-    quarto render rapport_add.qmd   --to pdf
+    quarto render                               les deux rapports
+    quarto render rapports/rapport_final.qmd    un seul rapport
 
-Les chemins sont relatifs à la racine : les deux sources lisent `donnees/base_pays_2022.csv`,
-et `title.tex` appelle les cinq images de la page de garde. Aucun réglage n'est à modifier.
+Les PDF sont écrits dans `livrables/`. Les rendus HTML produits au passage ne sont pas
+versionnés : ils pèsent huit mégaoctets et se régénèrent à l'identique.
+
+Trois points sont réglés par le dépôt lui-même, il n'y a donc rien à modifier à la main.
+`_quarto.yml` exécute le code R depuis la racine du projet, ce qui rend valable partout le
+chemin `donnees/base_pays_2022.csv`. `.Rprofile` force une locale UTF-8, sans quoi les accents
+des tableaux ressortent sous la forme `<U+00E9>` dans le PDF. Le même fichier fixe enfin la graine
+aléatoire, la consolidation k-means de la classification et le placement des étiquettes des
+graphiques tirant au hasard : deux compilations successives donnent ainsi exactement les mêmes
+sorties.
+
+Les versions exactes de R et des paquets ayant produit les PDF versionnés figurent en annexe du
+rapport technique, dans la sortie de `sessionInfo()`.
 
 ## Méthodes employées
 
