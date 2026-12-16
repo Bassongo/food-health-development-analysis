@@ -54,6 +54,7 @@ format:
         \renewcommand{\footrulewidth}{0pt}
         \setlength{\headheight}{14pt}
         \makeatletter
+        \RedeclareSectionCommand[tocbeforeskip=0.15em]{section}
         \setkomafont{section}{\gras\Large\color{bordeaux}}
         \setkomafont{subsection}{\moyen\large\color{bordeaux}}
         \setkomafont{subsubsection}{\moyen\normalsize\color{gristexte}}
@@ -79,7 +80,7 @@ format:
         \clubpenalty=10000
         \displaywidowpenalty=10000
     include-before-body:
-      file: ressources/title.tex
+      file: resources/title.tex
   html:
     title: "Alimentation, santé et développement dans le monde en 2022"
     subtitle: "Ce que la composition de l'assiette révèle du niveau de vie et de l'état de santé des pays"
@@ -142,7 +143,7 @@ num_fr <- function(df, d = 2) {
 ```{r}
 #| label: donnees
 
-d <- read.csv("donnees/base_pays_2022.csv", stringsAsFactors = FALSE, encoding = "UTF-8")
+d <- read.csv("data/countries_2022.csv", stringsAsFactors = FALSE, encoding = "UTF-8")
 d <- d |>
   mutate(
     region = trimws(region), revenu = trimws(revenu),
@@ -231,7 +232,7 @@ premier chef, dont l'assiette est celle d'un pays riche alors que ses indicateur
 sont pas.
 
 Ces résultats décrivent des associations entre pays. Ils ne démontrent aucune relation de cause à effet,
-et le dernier chapitre explique pourquoi.
+et la discussion, en fin de rapport, explique pourquoi.
 
 \newpage
 
@@ -255,7 +256,8 @@ réponse. Formulée précisément, la question est la suivante :
 
 Le mot « associée » est choisi délibérément. Nous décrivons des régularités observées la même année sur
 les mêmes pays. Nous ne pouvons pas dire qu'une alimentation cause une meilleure santé, ni l'inverse.
-Cette limite est discutée au chapitre 11, et elle n'est pas une précaution de style : elle commande la
+Cette limite est discutée dans la partie consacrée à la discussion, et elle n'est pas une précaution de
+style : elle commande la
 façon dont ces résultats peuvent être utilisés.
 
 # Les données
@@ -277,7 +279,7 @@ La seconde vient de l'Organisation des Nations unies pour l'alimentation et l'ag
 `r length(alim)` postes : blé, riz, maïs, mil et sorgho, racines et tubercules, légumineuses, sucres,
 huiles végétales, légumes, fruits, viande, lait, œufs, poissons, alcool, et quelques autres. Chaque poste
 est exprimé en kilocalories par habitant et par jour, ce qui permet de les additionner et de les
-comparer entre pays.
+comparer entre pays. Le @tbl-extrait en donne un aperçu sur six pays.
 
 ```{r}
 #| label: tbl-extrait
@@ -314,11 +316,11 @@ des grandeurs qui évoluent lentement, et ce décalage ne change rien aux ordres
 ## Quels pays manquent, et pourquoi cela compte
 
 Les `r nrow(d)` pays retenus sont ceux pour lesquels les trente-sept mesures existent simultanément. Ce
-critère paraît neutre. Il ne l'est pas.
+critère paraît neutre. Il ne l'est pas, comme le montre la @fig-couverture.
 
 ```{r}
 #| label: fig-couverture
-#| fig-cap: "Nombre de pays par groupe de revenu. Les pays à faible revenu, les plus mal documentés, sont les moins nombreux."
+#| fig-cap: "Nombre de pays retenus dans chaque groupe de revenu. La hauteur de chaque barre est un effectif de pays, non une proportion. Les pays à faible revenu, les plus mal documentés, sont les moins nombreux, alors qu'ils sont les plus nombreux dans le monde."
 #| fig-width: 6.5
 #| fig-height: 3
 
@@ -338,6 +340,10 @@ pauvres. Il reste `r sum(d$revenu == "Faible")` pays à faible revenu contre
 pays africains en situation de crise, qui sont justement ceux qui ne publient pas.
 
 # Comment lire ce rapport
+
+La démarche suit trois temps, dans cet ordre : décrire chaque mesure séparément, puis les croiser
+deux à deux, puis les résumer toutes ensemble. Les deux premiers temps sont rapides, le troisième occupe
+l'essentiel du rapport. Les détails de méthode sont renvoyés en annexe.
 
 Les chapitres qui suivent emploient quelques termes techniques. Ils sont définis ici une fois pour
 toutes, et repris dans le glossaire en fin de document. Le lecteur pressé peut retenir une seule idée :
@@ -380,13 +386,89 @@ perdre un peu d'information.
 > croisant deux caractères, par exemple un groupe de pays et une région du monde. Elle représente les
 > lignes et les colonnes sur une même carte, où la proximité indique une attirance.
 
-# Une première lecture : la richesse se voit dans l'assiette
+# Les mesures prises une à une
 
-Avant toute méthode élaborée, un simple calcul de moyennes suffit à montrer l'essentiel.
+Premier temps : chaque mesure est regardée seule, sans la croiser avec les autres. L'objectif est de
+situer le niveau habituel et l'ampleur des écarts entre pays.
+
+```{r}
+#| label: tbl-univarie
+#| tbl-cap: "Niveau médian et étendue des principales mesures de santé et de développement, sur les 143 pays. La médiane est la valeur qui partage les pays en deux moitiés égales : la moitié des pays est en dessous, l'autre au dessus."
+
+sel <- c("esp_vie", "mort_inf", "mort_mat", "fecondite", "pib_hab_ppa", "dep_sante_hab",
+         "eau_base", "electricite", "internet", "emploi_agri", "tuberculose", "pop65")
+unite <- c(esp_vie = "années", mort_inf = "pour 1 000 naissances", mort_mat = "pour 100 000 naissances",
+           fecondite = "enfants par femme", pib_hab_ppa = "dollars", dep_sante_hab = "dollars",
+           eau_base = "% de la population", electricite = "% de la population",
+           internet = "% de la population", emploi_agri = "% de l'emploi",
+           tuberculose = "pour 100 000 habitants", pop65 = "% de la population")
+
+data.frame(
+  Mesure  = lib[sel],
+  Unité   = unite[sel],
+  Médiane = sapply(sel, function(v) fmt(median(d[[v]]), if (v == "pib_hab_ppa") 0 else 1)),
+  Minimum = sapply(sel, function(v) fmt(min(d[[v]]),    if (v == "pib_hab_ppa") 0 else 1)),
+  Maximum = sapply(sel, function(v) fmt(max(d[[v]]),    if (v == "pib_hab_ppa") 0 else 1)),
+  row.names = NULL, check.names = FALSE
+) |>
+  kable(align = "llrrr", row.names = FALSE, booktabs = TRUE) |>
+  kable_styling(font_size = 9, latex_options = c("hold_position"))
+```
+
+Le @tbl-univarie donne la mesure des écarts. L'espérance de vie va de `r fmt(min(d$esp_vie))` à
+`r fmt(max(d$esp_vie))` ans, soit un rapport de 1 à 1,5 entre les extrêmes. Le PIB par habitant, lui,
+varie dans un rapport de 1 à `r fmt(max(d$pib_hab_ppa) / min(d$pib_hab_ppa), 0)`, et la mortalité
+maternelle de 1 à `r fmt(max(d$mort_mat) / min(d$mort_mat), 0)`. Les conditions de vie se ressemblent
+beaucoup plus d'un pays à l'autre que les moyens économiques.
+
+```{r}
+#| label: fig-dispersion
+#| fig-cap: "Dispersion des 17 mesures de santé et de développement. Chaque mesure a été ramenée à une échelle commune pour pouvoir les comparer entre elles : la valeur 0 est la moyenne des 143 pays, et une unité vaut un écart type. Pour chaque ligne, la boîte contient la moitié centrale des pays, le trait vertical à l'intérieur marque le pays médian, et les points rouges signalent les pays nettement à l'écart des autres. Plus une boîte est décalée à gauche avec des points rouges à droite, plus la mesure est tirée par une poignée de pays."
+#| fig-width: 7
+#| fig-height: 5.2
+
+asym <- function(x) mean((x - mean(x))^3) / sd(x)^3
+
+d[, sante] |>
+  scale() |>
+  as.data.frame() |>
+  pivot_longer(everything(), names_to = "var", values_to = "z") |>
+  mutate(var = factor(lib[var], levels = lib[sante[order(sapply(sante, function(v) asym(d[[v]])))]])) |>
+  ggplot(aes(x = var, y = z)) +
+  geom_hline(yintercept = 0, colour = "grey75") +
+  geom_boxplot(outlier.size = 0.7, outlier.colour = "#B2182B", fill = "grey92", width = 0.62) +
+  coord_flip() +
+  labs(x = NULL, y = "Écart à la moyenne des 143 pays, en écarts types")
+```
+
+La @fig-dispersion montre que les mesures ne se comportent pas toutes de la même façon. Certaines, comme
+l'espérance de vie ou la part des 65 ans et plus, se répartissent de façon assez régulière autour de leur
+moyenne. D'autres sont très déséquilibrées : la mortalité maternelle, les dépenses de santé par habitant,
+la tuberculose et le PIB par habitant ont la grande majorité des pays tassés d'un côté et une poignée très
+loin de l'autre. Ces pays à l'écart ne sont pas des erreurs de saisie. Ce sont les États-Unis et la Suisse
+pour les dépenses de santé, le Nigéria et le Liberia pour la mortalité maternelle, le Luxembourg et
+l'Irlande pour le PIB. Nous les gardons, parce que décrire la diversité des situations nationales est
+précisément l'objet de ce rapport, et nous vérifions en annexe que les conclusions ne tiennent pas à eux.
+
+Du côté de l'alimentation, la ration disponible va de `r fmt(min(kcal_tot), 0)` à
+`r fmt(max(kcal_tot), 0)` kilocalories par habitant et par jour, pour une médiane de
+`r fmt(median(kcal_tot), 0)`. Trois postes fournissent à eux seuls
+`r fmt(100 * sum(sapply(c("ble", "riz", "huiles_veg"), function(v) mean(d[[v]]))) / mean(kcal_tot), 0)` %
+de la ration moyenne : le blé, le riz et les huiles végétales.
+
+# Croiser les mesures deux à deux
+
+Deuxième temps : les mesures sont confrontées entre elles, par paires. Deux constats en sortent, et ce
+sont eux qui rendent la suite nécessaire.
+
+## La richesse se voit dans l'assiette
+
+Avant toute méthode élaborée, un simple calcul de moyennes suffit à montrer l'essentiel. La
+@fig-ration compare la composition de la ration moyenne selon le groupe de revenu.
 
 ```{r}
 #| label: fig-ration
-#| fig-cap: "Composition moyenne de la ration quotidienne selon le groupe de revenu. Les postes sont classés par importance décroissante dans l'ensemble des pays."
+#| fig-cap: "Composition moyenne de la ration quotidienne selon le groupe de revenu. Chaque barre donne, pour un poste alimentaire et un groupe de revenu, la moyenne des pays du groupe, en kilocalories par habitant et par jour. Les postes sont classés par importance décroissante dans l'ensemble des pays. Un poste dont les quatre barres s'allongent de haut en bas progresse avec le revenu, un poste dont elles raccourcissent recule."
 #| fig-width: 7
 #| fig-height: 5.6
 
@@ -420,14 +502,41 @@ corrélation la plus forte ne dépasse pas
 `r fmt(max(abs(cor(d$oleagineux, d[, sante]))), 2)`. C'est le premier indice qu'une partie de
 l'alimentation obéit à autre chose.
 
+## Ce qui va avec quoi
+
+Les liaisons les plus fortes entre les deux familles concernent les produits animaux. La part des 65 ans
+et plus va de pair avec le lait, avec une corrélation de `r fmt(cor(d$pop65, d$lait), 2)`, et l'espérance
+de vie avec les œufs, à `r fmt(cor(d$esp_vie, d$oeufs), 2)`. Une corrélation vaut 1 quand deux mesures
+varient exactement ensemble, 0 quand elles n'ont aucun rapport, et elle est négative quand l'une monte
+pendant que l'autre descend.
+
+Une partie de l'assiette, en revanche, ne bouge pas avec la richesse. Les fruits, les abats et les
+graines oléagineuses ne montrent presque aucun lien avec les indicateurs de développement : la
+corrélation la plus forte de chacun de ces trois postes avec l'un des dix sept indicateurs de santé et de
+développement ne dépasse pas respectivement `r fmt(max(abs(cor(d$fruits, d[, sante]))), 2)`,
+`r fmt(max(abs(cor(d$abats, d[, sante]))), 2)` et
+`r fmt(max(abs(cor(d$oleagineux, d[, sante]))), 2)`. C'est le premier indice qu'une partie de
+l'alimentation obéit à autre chose.
+
+Second constat, du côté des indicateurs de santé et de développement cette fois : ils se répètent
+largement les uns les autres. L'espérance de vie et la mortalité infantile sont corrélées à
+`r fmt(cor(d$esp_vie, d$mort_inf), 2)`, l'accès à l'eau et l'accès à l'assainissement à
+`r fmt(cor(d$eau_base, d$assain_base), 2)`. Ces dix sept mesures ne portent pas dix sept informations
+distinctes, mais pour l'essentiel une seule, déclinée de dix sept façons.
+
+C'est cette redondance qui justifie le troisième temps. Puisque les mesures se répètent, il doit être
+possible de les résumer en un petit nombre de directions sans perdre grand chose. C'est exactement ce que
+fait l'analyse en composantes principales.
+
 # Un clivage domine tout : le développement
 
 ## Ce que montre la première direction
 
-L'analyse en composantes principales appliquée aux trente-sept mesures livre un résultat massif : la
-première direction qu'elle dégage concentre `r fmt(eig[1, 2])` % de tout ce qui distingue les pays. Les
+L'analyse en composantes principales appliquée aux trente-sept mesures fait apparaître une direction
+dominante : la première direction qu'elle dégage concentre `r fmt(eig[1, 2])` % de tout ce qui distingue les pays. Les
 directions suivantes sont bien plus modestes, `r fmt(eig[2, 2])` % et `r fmt(eig[3, 2])` %. Autant dire
-qu'un seul clivage structure l'ensemble.
+qu'un seul clivage structure l'ensemble. La @fig-cercle montre comment les mesures se placent sur les
+deux premières directions.
 
 ```{r}
 #| label: fig-cercle
@@ -486,6 +595,8 @@ C'est déjà une première réponse à la question posée.
 
 ## Les pays sur la carte
 
+La @fig-carte-pays projette les `r nrow(d)` pays sur ces deux mêmes directions.
+
 ```{r}
 #| label: fig-carte-pays
 #| fig-cap: "Les 143 pays projetés sur les deux premières directions, colorés selon leur groupe de revenu. Les ellipses englobent 95 % des pays de chaque groupe. Les pays nommés sont les plus éloignés du centre, donc les plus typés."
@@ -519,7 +630,7 @@ pays à faible revenu à `r fmt(acp$quali.sup$coord["Faible", 1], 1)` jusqu'aux 
 `r fmt(acp$quali.sup$coord["Élevé", 1], 1)`.
 
 Une analyse qui ignorait tout des revenus a donc reconstitué la hiérarchie des revenus, uniquement à
-partir de la santé et de l'assiette. C'est la démonstration la plus directe du lien que nous cherchions.
+partir de la santé et de l'assiette. C'est l'indication la plus directe du lien que nous cherchions.
 
 Deux réserves de lecture, cependant. D'abord les ellipses se chevauchent : la frontière entre groupes de
 revenu voisins n'est pas nette, et certains pays à revenu intermédiaire supérieur se trouvent à gauche de
@@ -552,10 +663,9 @@ hiérarchie économique.
 
 # À quel point les deux mondes sont-ils liés ?
 
-## La mesure
-
 Les chapitres précédents montrent que santé et alimentation vont ensemble. Reste à savoir à quel point.
-C'est l'objet du coefficient RV, qui compare les deux familles de mesures prises comme des touts.
+C'est l'objet du coefficient RV, qui compare les deux familles de mesures prises comme des touts, et de
+la @fig-groupes, qui situe chaque famille par rapport aux deux premières directions.
 
 ```{r}
 #| label: fig-groupes
@@ -576,9 +686,9 @@ ggplot(gc, aes(Dim.1, Dim.2)) +
        y = paste0("Direction 2 (", fmt(afm$eig[2, 2]), " %)"))
 ```
 
-Le coefficient vaut **`r fmt(RV, 3)`**. Sur une échelle de 0 à 1, c'est une valeur forte. Les deux
-familles de mesures organisent les pays de façon très semblable : il serait presque possible de
-reconstituer le classement sanitaire d'un pays à partir de sa seule assiette.
+Le coefficient vaut **`r fmt(RV, 3)`**. Sur une échelle de 0 à 1, c'est une valeur forte : les deux
+familles de mesures ordonnent les pays de façon très semblable, et la carte dessinée à partir de la
+seule assiette ressemble de près à celle dessinée à partir de la seule santé.
 
 Presque, mais pas tout à fait, et c'est le second enseignement. Si le coefficient valait 1, l'assiette ne
 serait qu'une paraphrase du niveau de vie et ce rapport n'aurait pas d'objet. La différence entre
@@ -590,25 +700,18 @@ Le graphique le confirme. Sur la première direction, les deux familles pèsent 
 Sur la seconde, l'alimentation pèse `r fmt(afm$group$coord[2, 2], 2)` contre
 `r fmt(afm$group$coord[1, 2], 2)` : cette direction est presque exclusivement la sienne.
 
-## Une vérification honnête
-
-L'analyse factorielle multiple a été employée parce que les deux familles comptent un nombre inégal de
-mesures et qu'il fallait éviter que l'une impose sa loi. Cette crainte était fondée : dans l'analyse
-simple, la famille santé rassemblait `r fmt(sum(acp$var$contrib[sante, 1]))` % du poids de la première
-direction alors qu'elle ne représente que `r fmt(100 * length(sante) / length(quanti))` % des mesures.
-
-Il faut cependant dire que le rééquilibrage n'a presque rien changé : les positions des pays obtenues
-avec et sans correction sont identiques à
-`r fmt(cor(acp$ind$coord[, 1], afm$ind$coord[, 1]), 3)`. Le déséquilibre existait, mais il ne déformait
-rien, parce que les deux familles pointaient dans la même direction. Nous le signalons plutôt que de
-laisser croire que la méthode la plus sophistiquée a sauvé l'analyse.
+Une réserve doit être signalée plutôt que tue : rééquilibrer les deux familles ne déplace presque pas
+les pays par rapport à l'analyse précédente. Le déséquilibre entre les deux familles existait, mais il
+ne déformait rien, parce qu'elles pointaient dans la même direction. Le détail de ce contrôle figure en
+annexe.
 
 # Les pays qui échappent à la règle
 
 L'analyse factorielle multiple permet une opération que les autres méthodes ne permettent pas : situer
 chaque pays deux fois, une fois d'après sa santé et son niveau de vie seulement, une fois d'après son
 assiette seulement. Quand les deux positions diffèrent, c'est que le pays mange autrement que ne le
-laisserait prévoir son niveau de développement.
+laisserait prévoir son niveau de développement. La @fig-partiels montre les dix pays pour lesquels les
+deux positions divergent le plus.
 
 ```{r}
 #| label: fig-partiels
@@ -648,7 +751,7 @@ ggplot() +
        y = paste0("Direction 2 (", fmt(afm$eig[2, 2]), " %)"))
 ```
 
-Le cas le plus frappant est la **Mongolie**. Ses indicateurs de développement la situent au milieu de la
+L'écart le plus important est celui de la **Mongolie**. Ses indicateurs de développement la situent au milieu de la
 distribution, à `r fmt(pc["MNG.Santé et développement", 1], 2)`. Son assiette, elle, la projette à
 `r fmt(pc["MNG.Alimentation", 1], 2)`, parmi les pays les plus riches, parce que les produits animaux y
 fournissent `r fmt(100 * sum(d["MNG", c("viande", "lait", "graisses_anim", "oeufs", "abats")]) / kcal_tot["MNG"], 0)` %
@@ -675,7 +778,8 @@ au chapitre précédent laisse place à des trajectoires nationales propres.
 
 Nous avons regroupé les pays en fonction de l'ensemble de leurs caractéristiques, santé et alimentation
 confondues. Le nombre de groupes n'a pas été choisi à l'avance : l'algorithme en retient
-`r nlevels(d$classe)`, dont les effectifs sont équilibrés.
+`r nlevels(d$classe)`, dont les effectifs sont équilibrés. La @fig-profils donne le profil moyen de
+chacun.
 
 ```{r}
 #| label: fig-profils
@@ -703,9 +807,10 @@ Z |>
 ```
 
 **Le groupe à ration céréalière** réunit `r sum(d$classe == nom_classe[1])` pays, dont
-`r sum(d$classe == nom_classe[1] & d$region == "Afrique subsaharienne")` d'Afrique subsaharienne. On y
-meurt jeune, la mortalité infantile et maternelle y est élevée, la fécondité forte, l'agriculture occupe
-la majorité des actifs, et l'assiette repose sur les racines, les tubercules, le mil et le sorgho.
+`r sum(d$classe == nom_classe[1] & d$region == "Afrique subsaharienne")` d'Afrique subsaharienne. L'espérance
+de vie y est la plus faible des trois groupes, la mortalité infantile et maternelle la plus élevée, la
+fécondité la plus forte, l'agriculture occupe la majorité des actifs, et l'assiette repose sur les
+racines, les tubercules, le mil et le sorgho.
 
 **Le groupe à ration animale** réunit `r sum(d$classe == nom_classe[3])` pays, dont
 `r sum(d$classe == nom_classe[3] & d$revenu == "Élevé")` à revenu élevé. Population âgée, dépenses de
@@ -717,9 +822,11 @@ l'eau, à l'assainissement et à l'électricité y est largement acquis, les ind
 corrects, mais une part importante des dépenses de santé reste à la charge directe des ménages. C'est le
 groupe des pays qui ont réussi la transition matérielle sans avoir achevé la transition sanitaire.
 
+La @fig-carte-monde situe les trois groupes sur la carte du monde.
+
 ```{r}
 #| label: fig-carte-monde
-#| fig-cap: "Les trois groupes sur la carte du monde. En gris, les pays absents de la base, faute de données complètes."
+#| fig-cap: "Les trois groupes sur la carte du monde. Chaque pays est coloré selon le groupe que la classification lui attribue, et non selon sa région ou son revenu. En gris, les pays absents de la base, faute de données complètes."
 #| fig-width: 7.6
 #| fig-height: 4
 
@@ -742,11 +849,11 @@ ggplot(monde, aes(long, lat, group = group, fill = classe)) +
 ## Cette typologie n'est-elle qu'un classement de revenus déguisé ?
 
 La question se pose, puisque la première direction porte le niveau de développement. La réponse est
-nuancée.
+nuancée, et le @tbl-croise la donne en confrontant notre typologie au classement de la Banque mondiale.
 
 ```{r}
 #| label: tbl-croise
-#| tbl-cap: "Répartition des pays selon le groupe obtenu et le groupe de revenu de la Banque mondiale."
+#| tbl-cap: "Répartition des pays selon le groupe obtenu et le groupe de revenu de la Banque mondiale. Chaque case donne un nombre de pays. Plus les effectifs se concentrent sur une diagonale, plus les deux classements se recouvrent ; les cases éloignées de cette diagonale sont les pays dont l'assiette et le revenu ne concordent pas."
 
 tcr <- table(Groupe = d$classe, Revenu = d$revenu)
 tm <- addmargins(tcr)
@@ -765,14 +872,14 @@ Elle ne s'y réduit pas pour autant.
 `r sum(d$revenu == "Interm. inférieur" & d$classe != nom_classe[1])` des
 `r sum(d$revenu == "Interm. inférieur")` pays à revenu intermédiaire inférieur sortent du premier groupe,
 et `r sum(d$revenu == "Élevé" & d$classe == nom_classe[2])` pays à revenu élevé se retrouvent dans le
-groupe intermédiaire. Ce sont les pays dont l'assiette ne suit pas le portefeuille.
+groupe intermédiaire. Ce sont les pays dont la composition de l'assiette ne correspond pas au niveau de revenu.
 
-Nous n'accompagnons volontairement ce chiffre d'aucun test statistique. Un test sert à décider si un
-résultat observé sur un échantillon vaut pour une population plus large ; or nos `r nrow(d)` pays ne sont
-pas un échantillon tiré au hasard, mais la totalité de ceux que les deux institutions documentent. Il n'y
-a pas de population plus vaste vers laquelle extrapoler, donc rien à tester.
+Ce chiffre n'est accompagné d'aucun test statistique, et l'annexe explique pourquoi un test n'aurait
+pas de sens ici.
 
 ## Typologie et géographie
+
+La @fig-afc place sur une même carte les trois groupes et les sept régions du monde.
 
 ```{r}
 #| label: fig-afc
@@ -800,8 +907,7 @@ ggplot(co, aes(Dim.1, Dim.2, colour = type, shape = type)) +
        y = paste0("Direction 2 (", fmt(afc$eig[2, 2]), " %)"))
 ```
 
-Le tableau croisé ne comporte que `r nrow(afc$eig)` directions, si bien que ce graphique en restitue
-l'intégralité : rien n'est perdu. Il confirme ce que la carte du monde montrait déjà. Le groupe à ration
+Il confirme ce que la carte du monde montrait déjà. Le groupe à ration
 céréalière est presque confondu avec l'Afrique subsaharienne, le groupe à ration animale avec l'Europe et
 l'Amérique du Nord, et le groupe en transition attire l'Amérique latine, le Moyen-Orient et l'Asie du Sud.
 
@@ -812,28 +918,15 @@ aucune des méthodes employées ici ne tient compte.
 
 # Avons-nous pu nous tromper ?
 
-Trois choix faits en cours d'analyse pouvaient influencer les conclusions. Plutôt que de les justifier,
-nous avons refait l'analyse autrement pour voir si les résultats tenaient.
+Trois choix faits en cours d'analyse pouvaient infléchir les conclusions : mesurer l'assiette en calories
+plutôt qu'en parts de la ration, laisser telles quelles des mesures très déséquilibrées comme la
+mortalité maternelle, et conserver dans l'analyse des pays très éloignés de la moyenne comme le
+Luxembourg ou le Niger.
 
-**Mesurer l'assiette en calories ou en parts.** Exprimer les aliments en calories mélange deux choses :
-combien un pays mange, et quoi. Nous avons donc recommencé en remplaçant chaque poste par sa part dans la
-ration totale. Les positions des pays obtenues sont identiques aux précédentes à
-`r fmt(cor(acp$ind$coord[, 1], PCA(data.frame(d[, sante], sweep(as.matrix(d[, alim]), 1, kcal_tot, "/") * 100), ncp = 2, graph = FALSE)$ind$coord[, 1]), 3)`.
-Volume et composition varient ensemble : séparer les deux ne change rien.
-
-**Les mesures très déséquilibrées.** Certaines mesures, comme la mortalité maternelle ou les dépenses de
-santé, ont quelques valeurs extrêmes très au-dessus des autres. Nous les avons comprimées par une
-transformation logarithmique usuelle et refait l'analyse. La corrélation entre les deux versions vaut
-`r fmt(cor(acp$ind$coord[, 1], PCA(local({A <- d[, quanti]; for (v in names(which(sapply(quanti, function(v) abs(mean((d[[v]] - mean(d[[v]]))^3) / sd(d[[v]])^3)) > 1.5))) A[[v]] <- log(A[[v]] + 1); A}), ncp = 2, graph = FALSE)$ind$coord[, 1]), 3)`
-sur la première direction.
-
-**Les pays atypiques.** Le Luxembourg, les États-Unis, le Niger ou le Nigéria sont très éloignés de la
-moyenne. Un résultat qui ne tiendrait qu'à eux serait fragile. Nous avons retiré les sept pays les plus
-extrêmes et refait l'analyse : les mesures conservent les mêmes positions, à
-`r fmt(cor(acp$var$coord[, 1], PCA(d[!rownames(d) %in% names(sort(rowSums(acp$ind$coord[, 1:2]^2), decreasing = TRUE))[1:7], quanti], ncp = 2, graph = FALSE)$var$coord[, 1]), 3)` près.
-
-Les conclusions de ce rapport ne dépendent donc ni de l'unité choisie, ni du traitement des valeurs
-extrêmes, ni d'une poignée de pays particuliers.
+Plutôt que de justifier ces choix, nous avons refait l'analyse autrement dans les trois cas. Les
+positions des pays et des mesures restent les mêmes à chaque fois. Le détail de ces trois contrôles et
+les coefficients obtenus figurent en annexe. Les conclusions de ce rapport ne dépendent donc ni de
+l'unité choisie, ni du traitement des valeurs extrêmes, ni d'une poignée de pays particuliers.
 
 # Ce que nous répondons
 
@@ -853,7 +946,9 @@ développement, avec une association de `r fmt(v_cramer, 2)` avec le classement 
 réduire. Les pays dont l'assiette dément le niveau de vie, la Mongolie et le Sri Lanka en tête, sont
 identifiés nommément.
 
-# Ce que ces résultats ne disent pas
+# Discussion
+
+## Ce que ces résultats ne disent pas
 
 **Ils ne disent rien des causes.** Toutes les mesures proviennent de la même année. Rien ne permet de
 dire si une alimentation plus riche en produits animaux améliore la santé, si une meilleure santé permet
@@ -871,6 +966,28 @@ plus instructif à étudier.
 
 **Ils reposent sur des disponibilités, non sur des consommations.** Et ces disponibilités sont d'autant
 plus surestimées, par rapport à ce qui est réellement mangé, que le pays est riche et gaspille.
+
+## Ce qu'il faudrait faire pour aller plus loin
+
+Quatre prolongements découlent directement de ces limites.
+
+**Suivre les mêmes pays dans le temps.** Une seule année ne permet pas de distinguer une association
+d'un enchaînement. Reprendre les mêmes mesures sur quinze ou vingt ans permettrait de voir si le
+changement d'alimentation précède l'amélioration de la santé, la suit, ou avance avec elle.
+
+**Descendre sous le niveau national.** Les moyennes par pays masquent des écarts internes souvent plus
+grands que les écarts entre pays. Des enquêtes de consommation auprès des ménages, là où elles existent,
+permettraient de vérifier si la seconde dimension alimentaire que nous décrivons sépare aussi les groupes
+sociaux à l'intérieur d'un même pays.
+
+**Expliquer la seconde dimension.** Nous constatons qu'une partie de l'alimentation ne suit pas la
+richesse, et nous décrivons ce qu'elle oppose, mais nous ne l'expliquons pas. Croiser cette dimension
+avec le climat, les religions dominantes, les surfaces cultivables ou les habitudes régionales
+permettrait d'avancer sur ce point.
+
+**Documenter les pays absents.** Les quarante et quelques pays écartés faute de données complètes sont
+ceux dont la situation serait la plus instructive. Accepter des données incomplètes et les compléter par
+des méthodes d'imputation, au prix d'une incertitude à mesurer, élargirait la portée de l'étude.
 
 # Glossaire {.unnumbered}
 
@@ -903,6 +1020,7 @@ entre 0 et 1.
 **Variable normée.** Mesure ramenée à une échelle commune pour que son unité d'origine ne lui donne pas
 un poids indu.
 
+
 # Note sur les sources et la reproductibilité {.unnumbered}
 
 Les données proviennent de deux sources publiques sous licence Creative Commons Attribution 4.0 : les
@@ -910,7 +1028,250 @@ Les données proviennent de deux sources publiques sous licence Creative Commons
 alimentaires *Food Balances* de la FAO, mis à jour le 28 octobre 2025. Les deux tableaux ont été
 appariés par le code ISO du pays.
 
-Le dictionnaire des variables, qui donne pour chacune des 41 colonnes son libellé, son unité, sa source
-primaire et son code d'origine, accompagne ce rapport. Un document technique séparé détaille les
-calculs, les tableaux de contributions et le code permettant de reproduire intégralement les résultats
-présentés ici.
+Le dépôt du projet contient le dictionnaire des 41 colonnes, les données, le code et un document
+technique qui reprend l'intégralité des calculs.
+
+# Annexes {.unnumbered}
+
+Cette partie réunit les éléments techniques écartés du corps du rapport. Elle détaille les choix de
+méthode, les indicateurs chiffrés sur lesquels reposent les interprétations, et les contrôles effectués.
+
+## A. Pourquoi une analyse en composantes principales normée {.unnumbered}
+
+Les trente-sept mesures sont d'unités hétérogènes : des années, des dollars, des pourcentages, des
+kilocalories. Sans précaution, le PIB par habitant, dont les valeurs se comptent en dizaines de milliers,
+écraserait l'espérance de vie, qui se compte en dizaines. L'analyse est donc menée sur les variables
+centrées et réduites, c'est à dire ramenées à une moyenne nulle et à un écart type de 1. Chaque mesure
+pèse alors le même poids, quelle que soit son unité.
+
+Les deux variables qualitatives, la région du monde et le groupe de revenu, sont mises en supplémentaires :
+elles ne participent pas à la construction des axes, elles sont seulement projetées ensuite pour aider à
+les lire.
+
+## B. Valeurs propres et choix du nombre d'axes {.unnumbered}
+
+```{r}
+#| label: tbl-eig
+#| tbl-cap: "Valeurs propres des dix premiers axes de l'analyse en composantes principales. La valeur propre est l'inertie portée par l'axe ; le pourcentage rapporte cette inertie au total."
+
+data.frame(
+  Axe = 1:10,
+  `Valeur propre` = fmt(eig[1:10, 1], 2),
+  `Inertie (%)` = fmt(eig[1:10, 2], 1),
+  `Inertie cumulée (%)` = fmt(eig[1:10, 3], 1),
+  check.names = FALSE
+) |>
+  kable(align = "rrrr", row.names = FALSE, booktabs = TRUE) |>
+  kable_styling(font_size = 9, latex_options = "hold_position")
+```
+
+```{r}
+#| label: fig-eboulis
+#| fig-cap: "Éboulis des valeurs propres. Chaque barre est la part d'information portée par un axe. La ligne pointillée marque l'inertie moyenne d'un axe, soit le niveau qu'atteindrait chaque axe si l'information était répartie également entre eux : un axe au dessus de cette ligne apporte plus que sa part."
+#| fig-width: 7
+#| fig-height: 3.6
+
+data.frame(axe = 1:12, inertie = eig[1:12, 2]) |>
+  ggplot(aes(x = axe, y = inertie)) +
+  geom_col(fill = "grey55", width = 0.7) +
+  geom_line(colour = "#B2182B", linewidth = 0.5) +
+  geom_point(colour = "#B2182B", size = 1.5) +
+  geom_hline(yintercept = 100 / length(quanti), linetype = "dashed", colour = "grey30") +
+  geom_text(aes(label = fmt(inertie)), vjust = -0.8, size = 2.7) +
+  scale_x_continuous(breaks = 1:12) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.16))) +
+  labs(x = "Rang de l'axe", y = "Part d'inertie, en %")
+```
+
+Le @tbl-eig et la @fig-eboulis donnent les éléments du choix. Le premier axe porte `r fmt(eig[1, 2])` %
+de l'inertie totale, le deuxième `r fmt(eig[2, 2])` %, le troisième `r fmt(eig[3, 2])` %.
+
+Les critères usuels ne s'accordent pas. Le critère de Kaiser, qui retient les axes de valeur propre
+supérieure à 1, et celui de l'inertie moyenne, fixée ici à `r fmt(100 / length(quanti))` % par axe,
+conduisent tous deux à `r sum(eig[, 1] > 1)` axes. C'est trop : avec des mesures aussi redondantes, des
+valeurs propres à peine supérieures à 1 correspondent à du bruit structuré. Le critère du coude, à
+l'inverse, ne retiendrait que le premier axe, ce qui reviendrait à ignorer entièrement la dimension
+alimentaire mise en évidence dans le corps du rapport.
+
+Nous retenons trois axes, qui cumulent `r fmt(eig[3, 3])` % de l'inertie. C'est un compromis assumé :
+au delà du troisième axe, les plans n'apportent chacun que cinq pour cent de l'inertie ou moins et
+deviennent difficiles à interpréter.
+
+## C. Contributions et qualité de représentation {.unnumbered}
+
+Une mesure contribue d'autant plus à un axe qu'elle participe à le définir. La contribution s'exprime en
+pourcentage et la somme des contributions d'un axe vaut 100. La qualité de représentation, ou cos carré,
+dit à quel point une mesure est fidèlement restituée par l'axe : elle vaut entre 0 et 1.
+
+```{r}
+#| label: tbl-contrib
+#| tbl-cap: "Les dix mesures qui contribuent le plus à chacun des deux premiers axes. La somme des contributions d'un axe vaut 100 : une mesure à 5 % en porte donc le vingtième. La coordonnée indique de quel côté de l'axe la mesure se place, positive à droite et négative à gauche. Le cos carré dit avec quelle fidélité l'axe restitue la mesure, entre 0 et 1."
+
+tete <- function(ax) {
+  o <- order(acp$var$contrib[, ax], decreasing = TRUE)[1:10]
+  data.frame(
+    Mesure = lib[rownames(acp$var$contrib)[o]],
+    `Contribution (%)` = fmt(acp$var$contrib[o, ax], 1),
+    `Coordonnée` = fmt(acp$var$coord[o, ax], 2),
+    `cos2` = fmt(acp$var$cos2[o, ax], 2),
+    check.names = FALSE, row.names = NULL)
+}
+cbind(tete(1), tete(2)) |>
+  kable(align = "lrrrlrrr", row.names = FALSE, booktabs = TRUE) |>
+  add_header_above(c("Axe 1" = 4, "Axe 2" = 4)) |>
+  kable_styling(font_size = 8, latex_options = c("hold_position", "scale_down"))
+```
+
+Le @tbl-contrib précise ce que le corps du rapport décrit en mots. L'axe 1 est porté, du côté négatif,
+par la mortalité infantile, la fécondité et l'emploi agricole, et du côté positif par l'espérance de vie,
+l'accès à l'eau et à l'assainissement, la part des 65 ans et plus. Aucune mesure ne domine : la
+contribution la plus forte n'atteint que `r fmt(max(acp$var$contrib[, 1]), 1)` %, ce qui est le propre
+d'un axe de taille, construit par l'accord de nombreuses mesures plutôt que par quelques unes.
+
+L'axe 2 est d'une autre nature. Il est alimentaire à
+`r fmt(sum(acp$var$contrib[alim, 2]), 1)` %, contre `r fmt(sum(acp$var$contrib[sante, 2]), 1)` % pour les
+mesures de santé et de développement.
+
+## D. L'analyse factorielle multiple et le coefficient RV {.unnumbered}
+
+Les deux familles de mesures sont de tailles inégales, `r length(sante)` contre `r length(alim)`. Dans
+une analyse en composantes principales ordinaire, la famille la plus nombreuse pèse mécaniquement plus
+lourd. L'analyse factorielle multiple corrige ce déséquilibre en divisant chaque famille par la première
+valeur propre de son analyse séparée, ce qui ramène les deux à un poids comparable avant de les réunir.
+
+```{r}
+#| label: tbl-rv
+#| tbl-cap: "Coefficients RV entre les groupes de mesures. Le RV vaut 0 quand deux groupes classent les pays sans aucun rapport l'un avec l'autre, et 1 quand ils les classent exactement de la même façon."
+
+as.data.frame(afm$group$RV) |>
+  num_fr(3) |>
+  kable(booktabs = TRUE) |>
+  kable_styling(font_size = 8, latex_options = c("hold_position", "scale_down"))
+```
+
+Le coefficient RV entre les deux familles vaut `r fmt(RV, 3)` (@tbl-rv). C'est la réponse chiffrée à la
+question posée. La valeur est élevée, mais pas proche de 1 : l'alimentation garde une variabilité propre,
+que le niveau de développement ne permet pas de prédire.
+
+La @fig-groupes du corps du rapport donne la lecture par axe. Sur le premier, les deux familles ont des
+coordonnées de `r fmt(afm$group$coord[1, 1], 2)` et `r fmt(afm$group$coord[2, 1], 2)`, donc des poids
+presque égaux. Sur le second, l'alimentation pèse `r fmt(afm$group$coord[2, 2], 2)` contre
+`r fmt(afm$group$coord[1, 2], 2)`.
+
+Le déséquilibre que la méthode corrige était réel : dans l'analyse en composantes principales ordinaire,
+la famille santé et développement rassemblait `r fmt(sum(acp$var$contrib[sante, 1]))` % du poids du
+premier axe alors qu'elle ne représente que `r fmt(100 * length(sante) / length(quanti))` % des mesures.
+
+Une précision évite pourtant de surestimer l'apport de la méthode : rééquilibrer les deux familles ne
+déplace pratiquement pas les pays. Les coordonnées des pays sur le premier axe de l'analyse factorielle multiple
+sont corrélées à `r fmt(abs(cor(afm$ind$coord[, 1], acp$ind$coord[, 1])), 3)` à celles de l'analyse en
+composantes principales. L'apport de la méthode tient donc moins à la correction des positions qu'au
+coefficient RV et aux points partiels, qui n'existent pas sans elle.
+
+## E. Construction de la typologie {.unnumbered}
+
+La classification est une classification ascendante hiérarchique menée sur les coordonnées des pays dans
+les cinq premières dimensions de l'analyse factorielle multiple, selon le critère de Ward, qui fusionne à
+chaque étape les deux groupes dont le rapprochement fait perdre le moins d'homogénéité. Le nombre de
+groupes est choisi automatiquement par la plus forte perte relative d'inertie intra-classe, puis la
+partition est consolidée par un algorithme des centres mobiles, qui réaffecte les pays mal classés.
+
+```{r}
+#| label: tbl-classes
+#| tbl-cap: "Effectif de chaque groupe et profil moyen sur quelques mesures. Chaque valeur est la moyenne des pays du groupe, et non un total. Les trois dernières colonnes sont en kilocalories par habitant et par jour."
+
+d |>
+  group_by(Groupe = classe) |>
+  summarise(
+    `Pays` = n(),
+    `Espér. vie` = fmt(mean(esp_vie), 1),
+    `Mort. inf.` = fmt(mean(mort_inf), 1),
+    `PIB/hab.` = fmt(mean(pib_hab_ppa), 0),
+    `Ration (kcal)` = fmt(mean(rowSums(across(all_of(alim)))), 0),
+    `Viande` = fmt(mean(viande), 0),
+    `Riz` = fmt(mean(riz), 0),
+    .groups = "drop") |>
+  kable(align = "lrrrrrrr", booktabs = TRUE) |>
+  kable_styling(font_size = 8, latex_options = c("hold_position", "scale_down"))
+```
+
+Le @tbl-classes donne les effectifs et quelques moyennes par groupe. La caractérisation complète,
+mesure par mesure, figure dans le document technique du dépôt.
+
+## F. L'analyse factorielle des correspondances {.unnumbered}
+
+Le croisement de la typologie et des régions du monde donne un tableau de `r nrow(treg)` lignes et
+`r ncol(treg)` colonnes. Une analyse factorielle des correspondances y résume les proximités.
+
+```{r}
+#| label: tbl-afc
+#| tbl-cap: "Valeurs propres de l'analyse factorielle des correspondances entre la typologie et les régions du monde. Le nombre d'axes d'un tableau croisé vaut le plus petit de ses deux effectifs de lignes et de colonnes, moins un : il y en a donc deux ici, qui restituent ensemble la totalité de l'information du tableau."
+
+data.frame(
+  Axe = seq_len(nrow(afc$eig)),
+  `Valeur propre` = fmt(afc$eig[, 1], 4),
+  `Inertie (%)` = fmt(afc$eig[, 2], 1),
+  `Inertie cumulée (%)` = fmt(afc$eig[, 3], 1),
+  check.names = FALSE
+) |>
+  kable(align = "rrrr", row.names = FALSE, booktabs = TRUE) |>
+  kable_styling(font_size = 9, latex_options = "hold_position")
+```
+
+Le @tbl-afc donne les valeurs propres. Le tableau croisé ne comporte que `r nrow(afc$eig)` axes
+possibles, et la @fig-afc les représente tous
+les deux : la carte restitue donc l'intégralité de l'information du tableau, rien n'est perdu. L'inertie
+totale vaut `r fmt(sum(afc$eig[, 1]), 3)`.
+
+Aucun test d'indépendance n'accompagne ce croisement. Un test sert à décider si un résultat observé sur
+un échantillon vaut pour une population plus large. Nos `r nrow(d)` pays ne sont pas un échantillon tiré
+au hasard mais la totalité de ceux que les deux institutions documentent, et la typologie est elle même
+construite à partir de mesures liées au revenu. Il n'y a ni population plus vaste vers laquelle
+extrapoler, ni indépendance à tester. Le V de Cramér, `r fmt(v_cramer, 2)`, est utilisé pour ce qu'il
+est, une mesure descriptive de l'intensité du lien.
+
+## G. Contrôles de robustesse {.unnumbered}
+
+Trois choix faits en cours d'analyse pouvaient influencer les conclusions. Plutôt que de les justifier,
+nous avons refait l'analyse autrement dans les trois cas, et comparé les positions obtenues à celles de
+l'analyse de référence.
+
+Le premier choix est l'unité de l'assiette : exprimer les aliments en calories mélange combien un pays
+mange et quoi, alors qu'exprimer chaque poste en part de la ration totale ne retient que la composition.
+Le deuxième est le traitement des mesures très déséquilibrées, comme la mortalité maternelle ou les
+dépenses de santé, dont quelques valeurs sont très au dessus des autres : une transformation
+logarithmique les comprime. Le troisième est la présence de pays très éloignés de la moyenne, le
+Luxembourg, les États-Unis, le Niger ou le Nigéria : un résultat qui ne tiendrait qu'à eux serait
+fragile.
+
+```{r}
+#| label: tbl-robustesse
+#| tbl-cap: "Les trois contrôles de robustesse. Le coefficient est la corrélation entre les positions obtenues avant et après modification : il vaut 1 si rien ne bouge, 0 si les deux analyses n'ont plus rien de commun."
+
+asym2 <- function(x) mean((x - mean(x))^3) / sd(x)^3
+r1 <- cor(acp$ind$coord[, 1],
+          PCA(data.frame(d[, sante], sweep(as.matrix(d[, alim]), 1, kcal_tot, "/") * 100),
+              ncp = 2, graph = FALSE)$ind$coord[, 1])
+Alog <- d[, quanti]
+for (v in names(which(sapply(quanti, function(v) abs(asym2(d[[v]]))) > 1.5))) Alog[[v]] <- log(Alog[[v]] + 1)
+r2 <- cor(acp$ind$coord[, 1], PCA(Alog, ncp = 2, graph = FALSE)$ind$coord[, 1])
+extr <- names(sort(rowSums(acp$ind$coord[, 1:2]^2), decreasing = TRUE))[1:7]
+r3 <- cor(acp$var$coord[, 1],
+          PCA(d[!rownames(d) %in% extr, quanti], ncp = 2, graph = FALSE)$var$coord[, 1])
+
+data.frame(
+  `Contrôle` = c("Unité de l'assiette", "Mesures déséquilibrées", "Pays atypiques"),
+  `Ce qui est modifié` = c("parts de la ration au lieu des kilocalories",
+                           "transformation logarithmique des mesures les plus dissymétriques",
+                           "retrait des sept pays les plus éloignés du centre"),
+  `Ce qui est comparé` = c("position des pays", "position des pays", "position des mesures"),
+  `Coefficient` = c(fmt(abs(r1), 4), fmt(abs(r2), 4), fmt(abs(r3), 4)),
+  check.names = FALSE
+) |>
+  kable(align = "lllr", row.names = FALSE, booktabs = TRUE) |>
+  kable_styling(font_size = 8, latex_options = c("hold_position", "scale_down"))
+```
+
+Le @tbl-robustesse donne le résultat : dans les trois cas le coefficient dépasse 0,997, c'est à dire que
+rien ne bouge. Les conclusions de ce rapport ne dépendent donc ni de l'unité choisie, ni du traitement
+des valeurs extrêmes, ni d'une poignée de pays particuliers.

@@ -1,9 +1,9 @@
-# Projet ADD : réglage appliqué à toute session R ouverte à la racine du projet.
+# Applied to every R session opened at the project root.
 #
-# Encodage. Les deux rapports contiennent des accents, et leurs tableaux sont
-# produits par knitr::kable. Si la session R ne tourne pas en UTF-8, les accents
-# ressortent sous la forme <U+00E9> dans le PDF compilé. On force donc une
-# locale UTF-8 au démarrage, quelle que soit la machine.
+# Encoding. Both reports contain accented characters and their tables are
+# produced by knitr::kable. If the R session does not run in UTF-8, accents
+# show up as <U+00E9> in the compiled PDF. A UTF-8 locale is therefore forced
+# at startup, whatever the machine.
 local({
   if (!isTRUE(l10n_info()[["UTF-8"]])) {
     for (loc in c("fr_FR.UTF-8", "French_France.utf8", "en_US.UTF-8",
@@ -13,8 +13,8 @@ local({
   }
 })
 
-# Reproductibilité. La consolidation k-means de la classification ascendante
-# hiérarchique et le placement des étiquettes des graphiques tirent au hasard.
-# La graine est fixée ici, donc pour toute session du projet, afin que deux
-# compilations successives donnent exactement le même résultat.
+# Reproducibility. The k-means consolidation of the hierarchical clustering and
+# the label placement of the plots both draw at random. The seed is fixed here,
+# hence for every session of the project, so that two successive renders give
+# exactly the same output.
 set.seed(2022)

@@ -1,23 +1,23 @@
-# Configuration du projet Quarto.
-# Compiler les deux rapports depuis la racine du dépôt : quarto render
-# Compiler un seul rapport : quarto render rapports/rapport_final.qmd
+# Quarto project configuration.
+# Render both reports from the repository root: quarto render
+# Render a single report: quarto render reports/final_report.qmd
 
 project:
-  title: "Alimentation, santé et développement dans le monde en 2022"
-  output-dir: livrables
+  title: "Food, health and development across the world in 2022"
+  output-dir: deliverables
 
-  # Les blocs de code R s'exécutent depuis la racine du projet, et non depuis
-  # le dossier du .qmd. Les chemins de données s'écrivent donc partout de la
-  # même façon : "donnees/base_pays_2022.csv".
+  # R code chunks run from the project root, not from the folder holding the
+  # .qmd file, so data paths are written the same way everywhere:
+  # "data/countries_2022.csv".
   execute-dir: project
 
   render:
-    - rapports/rapport_final.qmd
-    - rapports/rapport_technique.qmd
+    - reports/final_report.qmd
+    - reports/technical_report.qmd
 
-  # Quarto recopie l'arborescence des sources dans output-dir : sans cette
-  # étape, les PDF atterrissent dans livrables/rapports/. On les remonte à la
-  # racine de livrables/. Rscript est utilisé plutôt qu'une commande shell
-  # pour que le projet se compile aussi bien sous Windows que sous Linux.
+  # Quarto mirrors the source tree inside output-dir: without this step the
+  # PDF files would land in deliverables/reports/. They are moved back to the
+  # root of deliverables/. Rscript is used rather than a shell command so the
+  # project renders the same way on Windows and on Linux.
   post-render:
-    - Rscript -e "d <- 'livrables/rapports'; if (dir.exists(d)) { f <- list.files(d, full.names = TRUE); invisible(file.rename(f, file.path('livrables', basename(f)))); unlink(d, recursive = TRUE) }"
+    - Rscript -e "d <- 'deliverables/reports'; if (dir.exists(d)) { f <- list.files(d, full.names = TRUE); invisible(file.rename(f, file.path('deliverables', basename(f)))); unlink(d, recursive = TRUE) }"

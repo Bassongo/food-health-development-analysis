@@ -122,7 +122,7 @@ deux blocs et qui fournit une mesure directe de leur liaison.
 ```{r}
 #| label: import
 
-d <- read.csv("donnees/base_pays_2022.csv", stringsAsFactors = FALSE, encoding = "UTF-8")
+d <- read.csv("data/countries_2022.csv", stringsAsFactors = FALSE, encoding = "UTF-8")
 
 d <- d |>
   mutate(

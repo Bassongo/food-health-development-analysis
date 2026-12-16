@@ -28,4 +28,4 @@ desktop.ini
 
 # Rendus HTML des deux rapports : 8 Mo au total, régénérables depuis les .qmd.
 # Supprimer ces lignes pour les versionner malgré tout.
-livrables/*.html
+deliverables/*.html
